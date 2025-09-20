@@ -8,6 +8,7 @@ import { User } from '@supabase/supabase-js'
 export default function AdminDashboard() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [studentCount, setStudentCount] = useState(0)
   const router = useRouter()
 
   useEffect(() => {
@@ -22,6 +23,7 @@ export default function AdminDashboard() {
       
       setUser(user)
       setLoading(false)
+      fetchStudentCount()
     }
 
     checkAuth()
@@ -34,12 +36,30 @@ export default function AdminDashboard() {
         } else {
           setUser(session.user)
           setLoading(false)
+          fetchStudentCount()
         }
       }
     )
 
     return () => subscription.unsubscribe()
   }, [router])
+
+  const fetchStudentCount = async () => {
+    try {
+      const { count, error } = await supabase
+        .from('certificate_students')
+        .select('*', { count: 'exact', head: true })
+
+      if (error) {
+        console.error('Error fetching student count:', error)
+        return
+      }
+
+      setStudentCount(count || 0)
+    } catch (error) {
+      console.error('Error fetching student count:', error)
+    }
+  }
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -229,12 +249,12 @@ export default function AdminDashboard() {
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Stats</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="text-center">
-                <div className="text-2xl font-bold text-purple-600">1,234</div>
-                <div className="text-sm text-gray-600">Total Users</div>
+                <div className="text-2xl font-bold text-emerald-600">{studentCount}</div>
+                <div className="text-sm text-gray-600">Certificate Students</div>
               </div>
               <div className="text-center">
-                <div className="text-2xl font-bold text-green-600">567</div>
-                <div className="text-sm text-gray-600">Active Sessions</div>
+                <div className="text-2xl font-bold text-purple-600">1,234</div>
+                <div className="text-sm text-gray-600">Total Users</div>
               </div>
               <div className="text-center">
                 <div className="text-2xl font-bold text-blue-600">89</div>
