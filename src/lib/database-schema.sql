@@ -273,3 +273,110 @@ INSERT INTO constraints (type, description, priority) VALUES
 ('subject_weekly_requirement', 'All subjects must meet their weekly class requirements', 'high'),
 ('lunch_break', 'Lunch break must be scheduled between 12:00-14:00', 'medium'),
 ('lab_parallel_batches', 'Practical batches should be scheduled in parallel when possible', 'low');
+
+-- Attendance System Tables
+
+-- Students table
+CREATE TABLE students (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id VARCHAR(50) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    class_id UUID REFERENCES classes(id) ON DELETE SET NULL,
+    division_id UUID REFERENCES divisions(id) ON DELETE SET NULL,
+    batch_id UUID REFERENCES batches(id) ON DELETE SET NULL,
+    phone VARCHAR(20),
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- QR Sessions table (for tracking active QR codes)
+CREATE TABLE qr_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id VARCHAR(100) UNIQUE NOT NULL,
+    session_type VARCHAR(50) CHECK (session_type IN ('class', 'event', 'session')) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    subject_id UUID REFERENCES subjects(id) ON DELETE SET NULL,
+    class_id UUID REFERENCES classes(id) ON DELETE SET NULL,
+    division_id UUID REFERENCES divisions(id) ON DELETE SET NULL,
+    batch_id UUID REFERENCES batches(id) ON DELETE SET NULL,
+    venue VARCHAR(255) NOT NULL,
+    start_time TIMESTAMP WITH TIME ZONE NOT NULL,
+    end_time TIMESTAMP WITH TIME ZONE NOT NULL,
+    valid_until TIMESTAMP WITH TIME ZONE NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE,
+    qr_data JSONB NOT NULL,
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Attendance Records table
+CREATE TABLE attendance_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID REFERENCES students(id) ON DELETE CASCADE,
+    qr_session_id UUID REFERENCES qr_sessions(id) ON DELETE CASCADE,
+    session_id VARCHAR(100) NOT NULL,
+    student_name VARCHAR(255) NOT NULL,
+    student_email VARCHAR(255),
+    session_title VARCHAR(255) NOT NULL,
+    venue VARCHAR(255) NOT NULL,
+    marked_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    status VARCHAR(20) CHECK (status IN ('present', 'late', 'absent')) DEFAULT 'present',
+    late_by_minutes INTEGER DEFAULT 0,
+    geolocation JSONB,
+    device_info JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Attendance Reports table (for caching reports)
+CREATE TABLE attendance_reports (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    report_type VARCHAR(50) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    parameters JSONB NOT NULL,
+    data JSONB NOT NULL,
+    generated_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    generated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    expires_at TIMESTAMP WITH TIME ZONE
+);
+
+-- Indexes for attendance system
+CREATE INDEX idx_students_student_id ON students(student_id);
+CREATE INDEX idx_students_class ON students(class_id);
+CREATE INDEX idx_students_email ON students(email);
+CREATE INDEX idx_qr_sessions_session_id ON qr_sessions(session_id);
+CREATE INDEX idx_qr_sessions_active ON qr_sessions(is_active);
+CREATE INDEX idx_qr_sessions_valid_until ON qr_sessions(valid_until);
+CREATE INDEX idx_attendance_student ON attendance_records(student_id);
+CREATE INDEX idx_attendance_session ON attendance_records(qr_session_id);
+CREATE INDEX idx_attendance_date ON attendance_records(marked_at);
+CREATE INDEX idx_attendance_status ON attendance_records(status);
+
+-- RLS policies for attendance tables
+ALTER TABLE students ENABLE ROW LEVEL SECURITY;
+ALTER TABLE qr_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attendance_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attendance_reports ENABLE ROW LEVEL SECURITY;
+
+-- Apply RLS policies for attendance tables
+CREATE POLICY "Enable read access for authenticated users" ON students FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable insert access for authenticated users" ON students FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+CREATE POLICY "Enable update access for authenticated users" ON students FOR UPDATE USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable delete access for authenticated users" ON students FOR DELETE USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Enable read access for authenticated users" ON qr_sessions FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable insert access for authenticated users" ON qr_sessions FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+CREATE POLICY "Enable update access for authenticated users" ON qr_sessions FOR UPDATE USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable delete access for authenticated users" ON qr_sessions FOR DELETE USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Enable read access for authenticated users" ON attendance_records FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable insert access for authenticated users" ON attendance_records FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+CREATE POLICY "Enable update access for authenticated users" ON attendance_records FOR UPDATE USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable delete access for authenticated users" ON attendance_records FOR DELETE USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Enable read access for authenticated users" ON attendance_reports FOR SELECT USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable insert access for authenticated users" ON attendance_reports FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+CREATE POLICY "Enable update access for authenticated users" ON attendance_reports FOR UPDATE USING (auth.role() = 'authenticated');
+CREATE POLICY "Enable delete access for authenticated users" ON attendance_reports FOR DELETE USING (auth.role() = 'authenticated');
