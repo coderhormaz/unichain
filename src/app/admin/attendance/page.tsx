@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation'
 import { QrCodeIcon, UserGroupIcon, CalendarIcon } from '@heroicons/react/24/outline'
 import { User } from '@supabase/supabase-js'
 import { QRCodeGenerator } from '@/components/attendance/QRCodeGenerator'
-import { AttendanceScanner } from '@/components/attendance/AttendanceScanner'
 import { AttendanceReports } from '@/components/attendance/AttendanceReports'
 
 export default function AttendancePage() {
@@ -69,25 +68,28 @@ export default function AttendancePage() {
           </button>
         </div>
 
-        {/* Scan Attendance */}
+        {/* Public Scan Page */}
         <div className="bg-white/80 backdrop-blur-sm p-6 rounded-xl shadow-lg border border-gray-200/50">
           <div className="flex items-center mb-4">
             <div className="h-12 w-12 bg-gradient-to-r from-blue-500 to-blue-600 rounded-lg flex items-center justify-center">
               <UserGroupIcon className="h-6 w-6 text-white" />
             </div>
             <h3 className="text-lg font-semibold text-gray-900 ml-3">
-              Scan Attendance
+              Public Scan Page
             </h3>
           </div>
           <p className="text-gray-600 mb-4">
-            Students can scan QR codes to mark their attendance
+            Share this link with students to scan QR codes
           </p>
           <button 
-            onClick={() => setActiveTab('scan')}
+            onClick={() => window.open('/scan', '_blank')}
             className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg transition-colors"
           >
-            Scan QR Code
+            Open Scan Page
           </button>
+          <div className="mt-3 p-2 bg-gray-100 rounded text-xs text-gray-700 break-all">
+            {window.location.origin}/scan
+          </div>
         </div>
 
         {/* Attendance Reports */}
@@ -210,7 +212,6 @@ export default function AttendancePage() {
               <nav className="-mb-px flex space-x-8">
                 {[
                   { id: 'generate', name: 'Generate QR', icon: QrCodeIcon },
-                  { id: 'scan', name: 'Scan QR', icon: UserGroupIcon },
                   { id: 'reports', name: 'Reports', icon: CalendarIcon }
                 ].map(tab => (
                   <button
@@ -237,7 +238,6 @@ export default function AttendancePage() {
         <div className="px-4 py-6 sm:px-0">
           {activeTab === 'overview' && renderOverview()}
           {activeTab === 'generate' && <QRCodeGenerator />}
-          {activeTab === 'scan' && <AttendanceScanner />}
           {activeTab === 'reports' && <AttendanceReports />}
         </div>
       </div>

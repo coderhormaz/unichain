@@ -3,25 +3,21 @@
 import { useState, useRef, useEffect } from 'react'
 import QRCode from 'qrcode'
 import { QrCodeIcon, ClockIcon, UserGroupIcon, CalendarIcon } from '@heroicons/react/24/outline'
-
-interface QRSession {
-  id: string
-  type: 'class' | 'event' | 'session'
-  title: string
-  className?: string
-  subject?: string
-  venue: string
-  startTime: string
-  endTime: string
-  validUntil: Date
-  isActive: boolean
-}
+import { 
+  createAttendanceSession, 
+  getAllSessions, 
+  deactivateExpiredSessions,
+  AttendanceSession 
+} from '@/lib/attendance-service'
 
 export const QRCodeGenerator = () => {
-  const [sessions, setSessions] = useState<QRSession[]>([])
-  const [activeSession, setActiveSession] = useState<QRSession | null>(null)
+  const [sessions, setSessions] = useState<AttendanceSession[]>([])
+  const [activeSession, setActiveSession] = useState<AttendanceSession | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState<string>('')
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string>('')
+  const [success, setSuccess] = useState<string>('')
   const canvasRef = useRef<HTMLCanvasElement>(null)
   
   const [formData, setFormData] = useState({
@@ -34,15 +30,33 @@ export const QRCodeGenerator = () => {
     startTime: ''
   })
 
+  // Load sessions from database
+  useEffect(() => {
+    loadSessions()
+    // Auto-deactivate expired sessions every minute
+    const interval = setInterval(() => {
+      deactivateExpiredSessions()
+      loadSessions()
+    }, 60000)
+    return () => clearInterval(interval)
+  }, [])
+
+  const loadSessions = async () => {
+    const { data, error } = await getAllSessions(20)
+    if (data) {
+      setSessions(data)
+    }
+  }
+
   // Generate QR code
-  const generateQRCode = async (session: QRSession) => {
+  const generateQRCode = async (session: AttendanceSession) => {
     try {
       const qrData = {
         sessionId: session.id,
-        type: session.type,
+        type: session.session_type,
         title: session.title,
         venue: session.venue,
-        validUntil: session.validUntil.toISOString(),
+        validUntil: session.valid_until,
         timestamp: new Date().toISOString()
       }
       
@@ -60,33 +74,56 @@ export const QRCodeGenerator = () => {
       setActiveSession(session)
     } catch (error) {
       console.error('Error generating QR code:', error)
+      setError('Failed to generate QR code')
     }
   }
 
   // Create new session
-  const createSession = () => {
-    const now = new Date()
-    const startTime = new Date(`${now.toDateString()} ${formData.startTime}`)
-    const endTime = new Date(startTime.getTime() + formData.duration * 60000)
-    const validUntil = new Date(endTime.getTime() + 10 * 60000) // Valid 10 minutes after end
+  const createSession = async () => {
+    setLoading(true)
+    setError('')
+    setSuccess('')
     
-    const newSession: QRSession = {
-      id: `session_${Date.now()}`,
-      type: formData.type,
-      title: formData.title,
-      className: formData.className,
-      subject: formData.subject,
-      venue: formData.venue,
-      startTime: startTime.toLocaleTimeString(),
-      endTime: endTime.toLocaleTimeString(),
-      validUntil,
-      isActive: true
+    try {
+      const now = new Date()
+      const startTime = new Date(`${now.toDateString()} ${formData.startTime}`)
+      const endTime = new Date(startTime.getTime() + formData.duration * 60000)
+      const validUntil = new Date(endTime.getTime() + 10 * 60000) // Valid 10 minutes after end
+      
+      const sessionData = {
+        session_type: formData.type,
+        title: formData.title,
+        class_name: formData.className || undefined,
+        subject: formData.subject || undefined,
+        venue: formData.venue,
+        start_time: startTime.toISOString(),
+        end_time: endTime.toISOString(),
+        valid_until: validUntil.toISOString()
+      }
+      
+      const { data, error } = await createAttendanceSession(sessionData)
+      
+      if (error) {
+        setError('Failed to create session: ' + error.message)
+        setLoading(false)
+        return
+      }
+      
+      if (data) {
+        setSessions([data, ...sessions])
+        await generateQRCode(data)
+        setSuccess('Session created successfully!')
+        setShowCreateForm(false)
+        resetForm()
+        
+        // Clear success message after 3 seconds
+        setTimeout(() => setSuccess(''), 3000)
+      }
+    } catch (err: any) {
+      setError('Failed to create session: ' + err.message)
+    } finally {
+      setLoading(false)
     }
-    
-    setSessions([...sessions, newSession])
-    generateQRCode(newSession)
-    setShowCreateForm(false)
-    resetForm()
   }
 
   const resetForm = () => {
@@ -101,29 +138,30 @@ export const QRCodeGenerator = () => {
     })
   }
 
-  // Auto-deactivate expired sessions
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setSessions(prev => prev.map(session => ({
-        ...session,
-        isActive: new Date() < session.validUntil
-      })))
-    }, 60000) // Check every minute
-    
-    return () => clearInterval(interval)
-  }, [])
-
   return (
     <div className="space-y-6">
+      {/* Success/Error Messages */}
+      {success && (
+        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded">
+          {success}
+        </div>
+      )}
+      {error && (
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+          {error}
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold text-gray-900">QR Code Generator</h2>
         <button
           onClick={() => setShowCreateForm(true)}
-          className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition-colors flex items-center space-x-2"
+          disabled={loading}
+          className="bg-purple-600 hover:bg-purple-700 disabled:bg-purple-400 text-white px-4 py-2 rounded-lg transition-colors flex items-center space-x-2"
         >
           <QrCodeIcon className="h-5 w-5" />
-          <span>Create Session</span>
+          <span>{loading ? 'Creating...' : 'Create Session'}</span>
         </button>
       </div>
 
@@ -138,7 +176,7 @@ export const QRCodeGenerator = () => {
               <select
                 value={formData.type}
                 onChange={(e) => setFormData({...formData, type: e.target.value as any})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
               >
                 <option value="class">Class</option>
                 <option value="event">Event</option>
@@ -152,7 +190,7 @@ export const QRCodeGenerator = () => {
                 type="text"
                 value={formData.title}
                 onChange={(e) => setFormData({...formData, title: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
                 placeholder="Session title"
               />
             </div>
@@ -165,7 +203,7 @@ export const QRCodeGenerator = () => {
                     type="text"
                     value={formData.className}
                     onChange={(e) => setFormData({...formData, className: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
                     placeholder="e.g., CS-A, ME-B"
                   />
                 </div>
@@ -176,7 +214,7 @@ export const QRCodeGenerator = () => {
                     type="text"
                     value={formData.subject}
                     onChange={(e) => setFormData({...formData, subject: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
                     placeholder="Subject name"
                   />
                 </div>
@@ -189,7 +227,7 @@ export const QRCodeGenerator = () => {
                 type="text"
                 value={formData.venue}
                 onChange={(e) => setFormData({...formData, venue: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
                 placeholder="Room/Location"
               />
             </div>
@@ -200,7 +238,7 @@ export const QRCodeGenerator = () => {
                 type="time"
                 value={formData.startTime}
                 onChange={(e) => setFormData({...formData, startTime: e.target.value})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
               />
             </div>
             
@@ -209,7 +247,7 @@ export const QRCodeGenerator = () => {
               <select
                 value={formData.duration}
                 onChange={(e) => setFormData({...formData, duration: parseInt(e.target.value)})}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 bg-white"
               >
                 <option value={60}>60 minutes</option>
                 <option value={90}>90 minutes</option>
@@ -222,14 +260,15 @@ export const QRCodeGenerator = () => {
           <div className="flex space-x-3">
             <button
               onClick={createSession}
-              className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition-colors"
-              disabled={!formData.title || !formData.venue || !formData.startTime}
+              className="bg-purple-600 hover:bg-purple-700 disabled:bg-purple-400 text-white px-4 py-2 rounded-lg transition-colors"
+              disabled={!formData.title || !formData.venue || !formData.startTime || loading}
             >
-              Generate QR Code
+              {loading ? 'Creating...' : 'Generate QR Code'}
             </button>
             <button
-              onClick={() => {setShowCreateForm(false); resetForm()}}
+              onClick={() => {setShowCreateForm(false); resetForm(); setError('')}}
               className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg transition-colors"
+              disabled={loading}
             >
               Cancel
             </button>
@@ -255,10 +294,10 @@ export const QRCodeGenerator = () => {
                 <div className="space-y-1 text-sm text-gray-600">
                   <div className="flex items-center space-x-2">
                     <UserGroupIcon className="h-4 w-4" />
-                    <span>{activeSession.type.charAt(0).toUpperCase() + activeSession.type.slice(1)}</span>
+                    <span>{activeSession.session_type.charAt(0).toUpperCase() + activeSession.session_type.slice(1)}</span>
                   </div>
-                  {activeSession.className && (
-                    <div>Class: {activeSession.className}</div>
+                  {activeSession.class_name && (
+                    <div>Class: {activeSession.class_name}</div>
                   )}
                   {activeSession.subject && (
                     <div>Subject: {activeSession.subject}</div>
@@ -269,10 +308,10 @@ export const QRCodeGenerator = () => {
                   </div>
                   <div className="flex items-center space-x-2">
                     <ClockIcon className="h-4 w-4" />
-                    <span>{activeSession.startTime} - {activeSession.endTime}</span>
+                    <span>{new Date(activeSession.start_time).toLocaleTimeString()} - {new Date(activeSession.end_time).toLocaleTimeString()}</span>
                   </div>
                   <div className="text-xs">
-                    Valid until: {activeSession.validUntil.toLocaleString()}
+                    Valid until: {new Date(activeSession.valid_until).toLocaleString()}
                   </div>
                 </div>
               </div>
@@ -312,7 +351,7 @@ export const QRCodeGenerator = () => {
                 <div
                   key={session.id}
                   className={`p-3 rounded-lg border cursor-pointer transition-colors ${
-                    session.isActive 
+                    session.is_active 
                       ? 'border-green-200 bg-green-50 hover:bg-green-100' 
                       : 'border-gray-200 bg-gray-50 hover:bg-gray-100'
                   }`}
@@ -323,16 +362,16 @@ export const QRCodeGenerator = () => {
                       <h4 className="font-medium text-gray-900">{session.title}</h4>
                       <p className="text-sm text-gray-600">{session.venue}</p>
                       <p className="text-xs text-gray-500">
-                        {session.startTime} - {session.endTime}
+                        {new Date(session.start_time).toLocaleTimeString()} - {new Date(session.end_time).toLocaleTimeString()}
                       </p>
                     </div>
                     <div className="text-right">
                       <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
-                        session.isActive 
+                        session.is_active 
                           ? 'bg-green-100 text-green-800' 
                           : 'bg-gray-100 text-gray-800'
                       }`}>
-                        {session.isActive ? 'Active' : 'Expired'}
+                        {session.is_active ? 'Active' : 'Expired'}
                       </span>
                     </div>
                   </div>

@@ -3,17 +3,13 @@
 import { useState, useRef, useEffect } from 'react'
 import QrScanner from 'qr-scanner'
 import { CameraIcon, CheckCircleIcon, XCircleIcon, UserIcon } from '@heroicons/react/24/outline'
-
-interface AttendanceRecord {
-  id: string
-  studentId: string
-  studentName: string
-  sessionId: string
-  sessionTitle: string
-  venue: string
-  timestamp: Date
-  status: 'present' | 'late' | 'absent'
-}
+import {
+  markAttendance,
+  checkAttendanceExists,
+  getSessionById,
+  getAttendanceByStudent,
+  AttendanceRecord
+} from '@/lib/attendance-service'
 
 interface ScannedSession {
   sessionId: string
@@ -36,6 +32,7 @@ export const AttendanceScanner = () => {
   })
   const [scanStatus, setScanStatus] = useState<'idle' | 'success' | 'error' | 'expired'>('idle')
   const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(false)
   
   const videoRef = useRef<HTMLVideoElement>(null)
   const qrScannerRef = useRef<QrScanner | null>(null)
@@ -45,16 +42,14 @@ export const AttendanceScanner = () => {
     if (!videoRef.current) return
     
     try {
-      // Check if camera permission is available
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true })
-      
       qrScannerRef.current = new QrScanner(
         videoRef.current,
         (result) => handleScanResult(result.data),
         {
           highlightScanRegion: true,
           highlightCodeOutline: true,
-          returnDetailedScanResult: true
+          returnDetailedScanResult: true,
+          preferredCamera: 'environment'
         }
       )
       
@@ -62,12 +57,9 @@ export const AttendanceScanner = () => {
       setIsScanning(true)
       setScanStatus('idle')
       setMessage('Point camera at QR code to mark attendance')
-      
-      // Stop the test stream
-      stream.getTracks().forEach(track => track.stop())
     } catch (error) {
       console.error('Error starting camera:', error)
-      setMessage('Camera access denied. Please allow camera permissions.')
+      setMessage('Camera access denied. Please allow camera permissions and reload the page.')
       setScanStatus('error')
     }
   }
@@ -101,7 +93,7 @@ export const AttendanceScanner = () => {
       }
       
       // Mark attendance
-      markAttendance(sessionData)
+      markStudentAttendance(sessionData)
       
     } catch (error) {
       console.error('Invalid QR code:', error)
@@ -111,55 +103,104 @@ export const AttendanceScanner = () => {
   }
 
   // Mark attendance
-  const markAttendance = (session: ScannedSession) => {
+  const markStudentAttendance = async (session: ScannedSession) => {
     if (!studentInfo.id || !studentInfo.name) {
       setScanStatus('error')
       setMessage('Please fill in your student information first.')
       return
     }
 
-    // Check if already marked
-    const existingRecord = attendanceRecords.find(
-      record => record.sessionId === session.sessionId && record.studentId === studentInfo.id
-    )
-    
-    if (existingRecord) {
+    setLoading(true)
+
+    try {
+      // Check if already marked
+      const { exists } = await checkAttendanceExists(session.sessionId, studentInfo.id)
+      
+      if (exists) {
+        setScanStatus('error')
+        setMessage('Attendance already marked for this session.')
+        setLoading(false)
+        return
+      }
+
+      // Get session details to determine timing
+      const { data: sessionData } = await getSessionById(session.sessionId)
+      
+      if (!sessionData) {
+        setScanStatus('error')
+        setMessage('Session not found.')
+        setLoading(false)
+        return
+      }
+
+      // Determine attendance status based on timing
+      const sessionStart = new Date(sessionData.start_time)
+      const now = new Date()
+      const minutesLate = Math.floor((now.getTime() - sessionStart.getTime()) / (1000 * 60))
+      
+      let status: 'present' | 'late' | 'absent' = 'present'
+      if (minutesLate > 10) {
+        status = 'late'
+      }
+
+      const { data: newRecord, error } = await markAttendance(session.sessionId, {
+        student_id: studentInfo.id,
+        student_name: studentInfo.name,
+        student_email: studentInfo.email || undefined,
+        status
+      })
+
+      if (error) {
+        setScanStatus('error')
+        setMessage('Failed to mark attendance: ' + error.message)
+        setLoading(false)
+        return
+      }
+
+      if (newRecord) {
+        // Reload attendance records for this student
+        loadStudentAttendance()
+        setScanStatus('success')
+        setMessage(`Attendance marked as ${status.toUpperCase()} for ${session.title}`)
+        
+        // Auto-hide success message after 3 seconds
+        setTimeout(() => {
+          setScanStatus('idle')
+          setMessage('')
+        }, 3000)
+      }
+    } catch (err: any) {
       setScanStatus('error')
-      setMessage('Attendance already marked for this session.')
-      return
+      setMessage('Failed to mark attendance: ' + err.message)
+    } finally {
+      setLoading(false)
     }
-
-    // Determine attendance status based on timing
-    const sessionStart = new Date(session.timestamp)
-    const now = new Date()
-    const minutesLate = Math.floor((now.getTime() - sessionStart.getTime()) / (1000 * 60))
-    
-    let status: 'present' | 'late' | 'absent' = 'present'
-    if (minutesLate > 10) {
-      status = 'late'
-    }
-
-    const newRecord: AttendanceRecord = {
-      id: `attendance_${Date.now()}`,
-      studentId: studentInfo.id,
-      studentName: studentInfo.name,
-      sessionId: session.sessionId,
-      sessionTitle: session.title,
-      venue: session.venue,
-      timestamp: new Date(),
-      status
-    }
-
-    setAttendanceRecords([...attendanceRecords, newRecord])
-    setScanStatus('success')
-    setMessage(`Attendance marked as ${status.toUpperCase()} for ${session.title}`)
-    
-    // Auto-hide success message after 3 seconds
-    setTimeout(() => {
-      setScanStatus('idle')
-      setMessage('')
-    }, 3000)
   }
+
+  // Load student's attendance records
+  const loadStudentAttendance = async () => {
+    if (!studentInfo.id) return
+    
+    const { data } = await getAttendanceByStudent(studentInfo.id)
+    if (data) {
+      // Filter today's records
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      const todayRecords = data.filter(record => {
+        const recordDate = new Date(record.marked_at)
+        recordDate.setHours(0, 0, 0, 0)
+        return recordDate.getTime() === today.getTime()
+      })
+      setAttendanceRecords(todayRecords)
+    }
+  }
+
+  // Load attendance when student ID changes
+  useEffect(() => {
+    if (studentInfo.id) {
+      loadStudentAttendance()
+    }
+  }, [studentInfo.id])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -184,7 +225,7 @@ export const AttendanceScanner = () => {
               type="text"
               value={studentInfo.id}
               onChange={(e) => setStudentInfo({...studentInfo, id: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 bg-white"
               placeholder="Enter your student ID"
             />
           </div>
@@ -195,7 +236,7 @@ export const AttendanceScanner = () => {
               type="text"
               value={studentInfo.name}
               onChange={(e) => setStudentInfo({...studentInfo, name: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 bg-white"
               placeholder="Enter your full name"
             />
           </div>
@@ -206,7 +247,7 @@ export const AttendanceScanner = () => {
               type="email"
               value={studentInfo.email}
               onChange={(e) => setStudentInfo({...studentInfo, email: e.target.value})}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 bg-white"
               placeholder="Enter your email"
             />
           </div>
@@ -281,33 +322,45 @@ export const AttendanceScanner = () => {
         <div className="bg-white rounded-xl p-6 shadow-lg border border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Today's Attendance</h3>
           
-          {attendanceRecords.length === 0 ? (
+          {loading && attendanceRecords.length === 0 ? (
+            <div className="text-center py-8">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-2"></div>
+              <p className="text-gray-500">Loading...</p>
+            </div>
+          ) : attendanceRecords.length === 0 ? (
             <div className="text-center py-8">
               <UserIcon className="h-12 w-12 text-gray-400 mx-auto mb-2" />
               <p className="text-gray-500">No attendance marked yet</p>
             </div>
           ) : (
             <div className="space-y-3">
-              {attendanceRecords.slice().reverse().map(record => (
-                <div key={record.id} className="p-3 border border-gray-200 rounded-lg">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium text-gray-900">{record.sessionTitle}</h4>
-                      <p className="text-sm text-gray-600">{record.venue}</p>
-                      <p className="text-xs text-gray-500">
-                        {record.timestamp.toLocaleTimeString()}
-                      </p>
+              {attendanceRecords.slice().reverse().map(record => {
+                const sessionInfo = (record as any).attendance_sessions
+                return (
+                  <div key={record.id} className="p-3 border border-gray-200 rounded-lg">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="font-medium text-gray-900">
+                          {sessionInfo ? sessionInfo.title : 'Session'}
+                        </h4>
+                        <p className="text-sm text-gray-600">
+                          {sessionInfo ? sessionInfo.venue : ''}
+                        </p>
+                        <p className="text-xs text-gray-500">
+                          {new Date(record.marked_at).toLocaleTimeString()}
+                        </p>
+                      </div>
+                      <span className={`px-2 py-1 rounded text-xs font-medium ${
+                        record.status === 'present' ? 'bg-green-100 text-green-800' :
+                        record.status === 'late' ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-red-100 text-red-800'
+                      }`}>
+                        {record.status.charAt(0).toUpperCase() + record.status.slice(1)}
+                      </span>
                     </div>
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      record.status === 'present' ? 'bg-green-100 text-green-800' :
-                      record.status === 'late' ? 'bg-yellow-100 text-yellow-800' :
-                      'bg-red-100 text-red-800'
-                    }`}>
-                      {record.status.charAt(0).toUpperCase() + record.status.slice(1)}
-                    </span>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
