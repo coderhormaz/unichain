@@ -11,11 +11,14 @@ interface CertificateMetadata {
   name: string;
   description: string;
   image: string;
+  external_url?: string;
+  background_color?: string;
+  animation_url?: string;
   attributes: Array<{
     trait_type: string;
-    value: string;
+    value: string | number;
+    display_type?: string;
   }>;
-  external_url?: string;
 }
 
 /**
@@ -247,17 +250,21 @@ export function generateCertificateMetadata(
   issuerName?: string,
   issuerDesignation?: string
 ): CertificateMetadata {
-  // Convert IPFS URI to HTTP gateway URL for better Etherscan compatibility
+  // Convert IPFS URI to HTTP gateway URL for better compatibility with block explorers
   let imageUrl = imageUri;
   if (imageUri.startsWith('ipfs://')) {
     const hash = imageUri.replace('ipfs://', '');
+    // Use multiple gateway options for better compatibility
     imageUrl = `https://gateway.lighthouse.storage/ipfs/${hash}`;
   }
 
+  // OpenSea/OKX compatible metadata format
   return {
     name: `${eventName} - ${studentName}`,
-    description: description || `Certificate of ${eventName} awarded to ${studentName}`,
-    image: imageUrl, // Use HTTP URL instead of IPFS URI
+    description: description || `Certificate of ${eventName} awarded to ${studentName} on ${issueDate}`,
+    image: imageUrl, // HTTP URL for better explorer compatibility
+    external_url: `${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/verify`,
+    background_color: 'FFFFFF', // White background for OpenSea
     attributes: [
       {
         trait_type: 'Student Name',
@@ -270,10 +277,19 @@ export function generateCertificateMetadata(
       {
         trait_type: 'Issue Date',
         value: issueDate,
+        display_type: 'date',
       },
       {
         trait_type: 'Certificate Type',
         value: 'Event Certificate',
+      },
+      {
+        trait_type: 'Blockchain',
+        value: 'Ethereum Sepolia',
+      },
+      {
+        trait_type: 'Storage',
+        value: 'IPFS/Lighthouse',
       },
       ...(achievement ? [{
         trait_type: 'Achievement',
@@ -288,7 +304,6 @@ export function generateCertificateMetadata(
         value: issuerDesignation,
       }] : []),
     ],
-    external_url: `${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/verify`,
   };
 }
 

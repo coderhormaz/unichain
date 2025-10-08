@@ -11,6 +11,8 @@ import jsPDF from 'jspdf'
 interface Student {
   id?: number
   name: string
+  eventName?: string
+  certificateType?: string
   uploaded_at?: string
   created_at?: string
 }
@@ -25,6 +27,10 @@ export default function CertificatePage() {
   const [generatingCertificate, setGeneratingCertificate] = useState<number | null>(null)
   const [mintingBlockchain, setMintingBlockchain] = useState(false)
   const [mintingProgress, setMintingProgress] = useState({ current: 0, total: 0 })
+  const [eventType, setEventType] = useState<string>('Event Participation')
+  const [eventName, setEventName] = useState<string>('')
+  const [editMode, setEditMode] = useState(false)
+  const [editingStudents, setEditingStudents] = useState<Student[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
@@ -54,7 +60,14 @@ export default function CertificatePage() {
         return
       }
 
-      setStudents(data || [])
+      // Map database fields to component state
+      const mappedData = (data || []).map(s => ({
+        ...s,
+        eventName: s.event_name || '',
+        certificateType: s.certificate_type || 'Event Participation'
+      }))
+      
+      setStudents(mappedData)
     } catch (error) {
       console.error('Error fetching students:', error)
     }
@@ -108,6 +121,11 @@ export default function CertificatePage() {
         setUploadStatus('success')
         setUploadMessage(`Successfully uploaded ${studentNames.length} students!`)
         fetchStudents() // Refresh the list
+        
+        // Show edit mode after successful upload
+        setTimeout(() => {
+          setEditMode(true)
+        }, 500) // Small delay so user sees success message first
       }
     } catch (error) {
       setUploadStatus('error')
@@ -142,6 +160,77 @@ export default function CertificatePage() {
     }
   }
 
+  const startEditMode = () => {
+    // Initialize with default values if not set
+    const studentsWithDefaults = students.map(s => ({
+      ...s,
+      eventName: s.eventName || eventName || '',
+      certificateType: s.certificateType || eventType || 'Event Participation'
+    }))
+    setEditingStudents(studentsWithDefaults)
+    setEditMode(true)
+  }
+
+  const cancelEditMode = () => {
+    setEditMode(false)
+    setEditingStudents([])
+  }
+
+  const updateEditingStudent = (index: number, field: 'name' | 'eventName' | 'certificateType', value: string) => {
+    const updated = [...editingStudents]
+    updated[index] = { ...updated[index], [field]: value }
+    setEditingStudents(updated)
+  }
+
+  const removeEditingStudent = (index: number) => {
+    const updated = editingStudents.filter((_, i) => i !== index)
+    setEditingStudents(updated)
+  }
+
+  const addNewStudent = () => {
+    setEditingStudents([...editingStudents, { 
+      name: '', 
+      eventName: eventName || '', 
+      certificateType: eventType || 'Event Participation' 
+    }])
+  }
+
+  const saveEditedStudents = async () => {
+    try {
+      // Filter out empty names
+      const validStudents = editingStudents.filter(s => s.name.trim() !== '')
+      
+      if (validStudents.length === 0) {
+        alert('Please add at least one student name')
+        return
+      }
+
+      // Delete all existing students
+      await supabase
+        .from('certificate_students')
+        .delete()
+        .gte('id', 0)
+
+      // Insert updated students with event name and certificate type
+      const { error } = await supabase
+        .from('certificate_students')
+        .insert(validStudents.map(s => ({ 
+          name: s.name.trim(),
+          event_name: s.eventName?.trim() || '',
+          certificate_type: s.certificateType || 'Event Participation'
+        })))
+
+      if (error) throw error
+
+      setUploadStatus('success')
+      setUploadMessage(`Successfully updated ${validStudents.length} students!`)
+      setEditMode(false)
+      fetchStudents()
+    } catch (error) {
+      alert(`Error saving students: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    }
+  }
+
   const generateCertificate = async (student: Student) => {
     if (!student.id || !student.name) {
       alert('Invalid student data')
@@ -151,94 +240,211 @@ export default function CertificatePage() {
     setGeneratingCertificate(student.id)
     
     try {
-      // Create a simple PDF certificate
+      // Create a professional PDF certificate
       const pdf = new jsPDF({
         orientation: 'landscape',
         unit: 'mm',
         format: 'a4'
       })
 
-      // Set background color (purple gradient)
-      pdf.setFillColor(102, 126, 234)
+      // Professional cream/ivory background
+      pdf.setFillColor(252, 250, 245)
       pdf.rect(0, 0, 297, 210, 'F')
 
-      // Add decorative borders
-      pdf.setDrawColor(255, 255, 255)
-      pdf.setLineWidth(3)
-      pdf.rect(15, 15, 267, 180)
-      pdf.setLineWidth(1)
-      pdf.rect(20, 20, 257, 170)
-
-      // Certificate Title
-      pdf.setTextColor(255, 255, 255)
-      pdf.setFontSize(28)
-      pdf.setFont('helvetica', 'bold')
-      pdf.text('CERTIFICATE OF EXCELLENCE', 148.5, 45, { align: 'center' })
-      
-      // Decorative line under title
+      // Elegant outer border - Gold/Bronze
+      pdf.setDrawColor(184, 134, 11) // Dark goldenrod
       pdf.setLineWidth(2)
-      pdf.line(100, 52, 197, 52)
-
-      // "This is to certify that" text
-      pdf.setFontSize(16)
-      pdf.setFont('helvetica', 'normal')
-      pdf.text('This is to certify that', 148.5, 75, { align: 'center' })
-
-      // Student Name with background box
-      pdf.setFillColor(255, 255, 255, 0.15)
-      pdf.rect(40, 85, 217, 30, 'F')
-      pdf.setTextColor(255, 255, 255)
-      pdf.setFontSize(32)
-      pdf.setFont('helvetica', 'bold')
+      pdf.rect(10, 10, 277, 190)
       
-      // Handle long names by adjusting font size
-      const nameLength = student.name.length
-      if (nameLength > 20) {
-        pdf.setFontSize(24)
-      } else if (nameLength > 15) {
-        pdf.setFontSize(28)
+      // Inner decorative border
+      pdf.setDrawColor(218, 165, 32) // Goldenrod
+      pdf.setLineWidth(0.5)
+      pdf.rect(15, 15, 267, 180)
+      
+      // Corner decorations (ornamental squares)
+      const drawCornerDecoration = (x: number, y: number, flip: boolean = false) => {
+        pdf.setFillColor(184, 134, 11)
+        const size = 8
+        pdf.rect(x, y, size, size, 'F')
+        pdf.setFillColor(218, 165, 32)
+        pdf.rect(x + 2, y + 2, size - 4, size - 4, 'F')
       }
       
-      pdf.text(student.name.toUpperCase(), 148.5, 105, { align: 'center' })
+      drawCornerDecoration(12, 12)
+      drawCornerDecoration(277, 12)
+      drawCornerDecoration(12, 190)
+      drawCornerDecoration(277, 190)
 
-      // Achievement description
-      pdf.setFontSize(16)
-      pdf.setFont('helvetica', 'normal')
-      pdf.text('has successfully demonstrated excellence and', 148.5, 130, { align: 'center' })
-      pdf.text('completed the requirements for', 148.5, 140, { align: 'center' })
+      // Top decorative ribbon background
+      pdf.setFillColor(25, 55, 109) // Navy blue
+      pdf.rect(40, 25, 217, 22, 'F')
       
-      pdf.setFontSize(22)
-      pdf.setFont('helvetica', 'bold')
-      pdf.text('OUTSTANDING ACHIEVEMENT', 148.5, 155, { align: 'center' })
+      // Gold accent lines on ribbon
+      pdf.setDrawColor(218, 165, 32)
+      pdf.setLineWidth(1)
+      pdf.line(40, 26, 257, 26)
+      pdf.line(40, 46, 257, 46)
 
-      // Date and signature area
+      // Certificate Title - Dynamic based on type
+      const studentCertTypeForTitle = student.certificateType || eventType || 'Event Participation'
+      let certificateTitle = 'CERTIFICATE OF EXCELLENCE'
+      
+      if (studentCertTypeForTitle === 'Event Participation') {
+        certificateTitle = 'CERTIFICATE OF PARTICIPATION'
+      } else if (studentCertTypeForTitle === 'Achievement Award') {
+        certificateTitle = 'CERTIFICATE OF ACHIEVEMENT'
+      } else if (studentCertTypeForTitle === 'Workshop Completion') {
+        certificateTitle = 'CERTIFICATE OF COMPLETION'
+      }
+
+      pdf.setTextColor(255, 255, 255)
+      pdf.setFontSize(24)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text(certificateTitle, 148.5, 40, { align: 'center' })
+
+      // Decorative seal/badge (circular)
+      pdf.setFillColor(184, 134, 11)
+      pdf.circle(30, 36, 6, 'F')
+      pdf.setFillColor(218, 165, 32)
+      pdf.circle(30, 36, 4, 'F')
+      pdf.setTextColor(25, 55, 109)
+      pdf.setFontSize(8)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text('★', 30, 37.5, { align: 'center' })
+
+      // Mirror seal on right
+      pdf.setFillColor(184, 134, 11)
+      pdf.circle(267, 36, 6, 'F')
+      pdf.setFillColor(218, 165, 32)
+      pdf.circle(267, 36, 4, 'F')
+      pdf.setTextColor(25, 55, 109)
+      pdf.text('★', 267, 37.5, { align: 'center' })
+
+      // "This is to certify that" text
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(14)
+      pdf.setFont('times', 'italic')
+      pdf.text('This is to certify that', 148.5, 68, { align: 'center' })
+
+      // Student Name with elegant underline
+      const nameLength = student.name.length
+      if (nameLength > 20) {
+        pdf.setFontSize(28)
+      } else if (nameLength > 15) {
+        pdf.setFontSize(32)
+      } else {
+        pdf.setFontSize(36)
+      }
+      
+      pdf.setTextColor(25, 55, 109) // Navy blue for name
+      pdf.setFont('times', 'bold')
+      pdf.text(student.name, 148.5, 90, { align: 'center' })
+      
+      // Elegant underline for name
+      pdf.setDrawColor(184, 134, 11)
+      pdf.setLineWidth(0.8)
+      const nameWidth = pdf.getTextWidth(student.name)
+      pdf.line(148.5 - nameWidth/2 - 10, 93, 148.5 + nameWidth/2 + 10, 93)
+
+      // Get student's event name and certificate type
+      const studentEventName = student.eventName || eventName || 'This Event'
+      const studentCertType = student.certificateType || eventType || 'Event Participation'
+
+      // Achievement description based on certificate type
+      let achievementText = ''
+      let descriptionLine1 = ''
+      let descriptionLine2 = ''
+      
+      if (studentCertType === 'Event Participation') {
+        descriptionLine1 = 'has actively participated in and successfully completed'
+        achievementText = studentEventName
+      } else if (studentCertType === 'Achievement Award') {
+        descriptionLine1 = 'has demonstrated outstanding excellence and achievement in'
+        achievementText = studentEventName
+      } else if (studentCertType === 'Workshop Completion') {
+        descriptionLine1 = 'has successfully completed all requirements of'
+        achievementText = studentEventName
+      }
+
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(13)
+      pdf.setFont('times', 'normal')
+      pdf.text(descriptionLine1, 148.5, 108, { align: 'center' })
+
+      // Event name in decorative box
+      pdf.setFillColor(240, 240, 235)
+      pdf.setDrawColor(184, 134, 11)
+      pdf.setLineWidth(0.5)
+      pdf.roundedRect(60, 115, 177, 18, 2, 2, 'FD')
+      
+      // Event name with dynamic font sizing
+      pdf.setTextColor(25, 55, 109)
+      pdf.setFont('times', 'bold')
+      const eventNameLength = achievementText.length
+      if (eventNameLength > 40) {
+        pdf.setFontSize(14)
+      } else if (eventNameLength > 25) {
+        pdf.setFontSize(16)
+      } else {
+        pdf.setFontSize(18)
+      }
+      pdf.text(achievementText, 148.5, 127, { align: 'center' })
+
+      // Recognition text
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(11)
+      pdf.setFont('times', 'italic')
+      pdf.text('In recognition of dedication, commitment, and exemplary performance', 148.5, 145, { align: 'center' })
+
+      // Date section
       const currentDate = new Date().toLocaleDateString('en-US', { 
         year: 'numeric', 
         month: 'long', 
         day: 'numeric' 
       })
 
-      pdf.setFontSize(12)
-      pdf.setFont('helvetica', 'normal')
-      
-      // Date section
-      pdf.line(50, 175, 110, 175)
-      pdf.text('Date', 80, 182, { align: 'center' })
-      pdf.setFont('helvetica', 'bold')
-      pdf.text(currentDate, 80, 188, { align: 'center' })
+      // Left signature block - Date
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(10)
+      pdf.setFont('times', 'normal')
+      pdf.text('Date of Issue', 70, 168, { align: 'center' })
+      pdf.setDrawColor(100, 100, 100)
+      pdf.setLineWidth(0.3)
+      pdf.line(45, 172, 95, 172)
+      pdf.setFont('times', 'bold')
+      pdf.setFontSize(11)
+      pdf.text(currentDate, 70, 178, { align: 'center' })
 
-      // Authority section
-      pdf.setFont('helvetica', 'normal')
-      pdf.line(187, 175, 247, 175)
-      pdf.text('Authorized By', 217, 182, { align: 'center' })
-      pdf.setFont('helvetica', 'bold')
-      pdf.text('Your Organization', 217, 188, { align: 'center' })
+      // Right signature block - Director
+      pdf.setFont('times', 'normal')
+      pdf.setFontSize(10)
+      pdf.text('Authorized Signatory', 227, 168, { align: 'center' })
+      pdf.line(202, 172, 252, 172)
+      pdf.setFont('times', 'bold')
+      pdf.setFontSize(11)
+      pdf.text('Director', 227, 178, { align: 'center' })
+      pdf.setFont('times', 'italic')
+      pdf.setFontSize(9)
+      pdf.text('Your Organization', 227, 183, { align: 'center' })
 
-      // Save the PDF with clean filename
+      // Certificate ID/Serial Number (bottom center)
+      const certId = `CERT-${student.id || Math.floor(Math.random() * 100000)}`
+      pdf.setTextColor(120, 120, 120)
+      pdf.setFontSize(8)
+      pdf.setFont('helvetica', 'normal')
+      pdf.text(`Certificate ID: ${certId}`, 148.5, 195, { align: 'center' })
+
+      // Blockchain verification notice
+      pdf.setFontSize(7)
+      pdf.setTextColor(100, 100, 100)
+      pdf.text('This certificate is verified on Ethereum Blockchain', 148.5, 200, { align: 'center' })
+
+      // Save the PDF with clean filename including event name
       const cleanName = student.name.replace(/[^a-zA-Z0-9]/g, '_')
-      pdf.save(`Certificate_${cleanName}.pdf`)
+      const cleanEventName = (student.eventName || eventName || 'Event').replace(/[^a-zA-Z0-9]/g, '_')
+      pdf.save(`Certificate_${cleanName}_${cleanEventName}.pdf`)
 
-      console.log(`Certificate generated successfully for ${student.name}`)
+      console.log(`Certificate generated successfully for ${student.name} - ${student.eventName || eventName}`)
 
     } catch (error) {
       console.error('Error generating certificate:', error)
@@ -283,7 +489,18 @@ export default function CertificatePage() {
       return
     }
 
-    if (!confirm(`This will mint ${students.length} NFT certificates on the blockchain. Continue?`)) {
+    // Validate that all students have event names
+    const studentsWithoutEventName = students.filter(s => !s.eventName && !eventName)
+    if (studentsWithoutEventName.length > 0 && !eventName.trim()) {
+      alert('Please enter an event name or edit each student to add individual event names!')
+      return
+    }
+
+    const confirmMessage = eventName 
+      ? `Mint ${students.length} certificates on blockchain?\n\nDefault Event: ${eventName}\n(Individual student event names will be used if set)`
+      : `Mint ${students.length} certificates on blockchain?\n\n(Using individual event names for each student)`;
+    
+    if (!confirm(confirmMessage)) {
       return
     }
 
@@ -299,12 +516,31 @@ export default function CertificatePage() {
         // In production, you should use actual student wallet addresses
         const randomWallet = ethers.Wallet.createRandom();
         
+        // Use student's individual event name and certificate type if available
+        const studentEventName = student.eventName || eventName || 'Event';
+        const studentCertType = student.certificateType || eventType || 'Event Participation';
+        
+        // Get event-specific details based on certificate type
+        let achievement = 'Outstanding Performance';
+        let description = `Certificate awarded to ${student.name} for exceptional achievement`;
+        
+        if (studentCertType === 'Event Participation') {
+          achievement = 'Active Participation';
+          description = `Certificate of participation awarded to ${student.name} for attending and participating in ${studentEventName}`;
+        } else if (studentCertType === 'Achievement Award') {
+          achievement = 'Excellence in Achievement';
+          description = `Certificate of achievement awarded to ${student.name} for outstanding performance in ${studentEventName}`;
+        } else if (studentCertType === 'Workshop Completion') {
+          achievement = 'Successfully Completed Workshop';
+          description = `Certificate awarded to ${student.name} for successfully completing ${studentEventName}`;
+        }
+        
         return {
           studentName: student.name,
           recipientAddress: randomWallet.address, // Use generated wallet address
-          eventName: 'Certificate of Excellence',
-          achievement: 'Outstanding Performance',
-          description: `Certificate awarded to ${student.name} for exceptional achievement`,
+          eventName: studentEventName, // Use student's custom event name
+          achievement: achievement,
+          description: description,
           issueDate: new Date().toISOString().split('T')[0],
           issuerName: 'Admin',
           issuerDesignation: 'Director'
@@ -404,6 +640,43 @@ export default function CertificatePage() {
               <p className="text-gray-600 mb-4 text-sm">
                 Upload student names via Excel file (Name column only)
               </p>
+              
+              {/* Event Type Selector */}
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Certificate Type
+                </label>
+                <select
+                  value={eventType}
+                  onChange={(e) => setEventType(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white text-gray-900"
+                >
+                  <option value="Event Participation">🎯 Event Participation</option>
+                  <option value="Achievement Award">🏆 Achievement Award</option>
+                  <option value="Workshop Completion">📚 Workshop Completion</option>
+                </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  Selected: {eventType}
+                </p>
+              </div>
+
+              {/* Event Name Input */}
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Event Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={eventName}
+                  onChange={(e) => setEventName(e.target.value)}
+                  placeholder="e.g., Tech Conference 2025, AI Workshop, Hackathon 2025"
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  {eventName ? `Event: ${eventName}` : 'Enter the specific name of your event'}
+                </p>
+              </div>
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -543,6 +816,130 @@ export default function CertificatePage() {
             </div>
           )}
 
+          {/* Edit Mode Modal */}
+          {editMode && (
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+              <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full p-8 my-8 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h2 className="text-2xl font-bold text-gray-900">
+                      ✏️ Edit Student Names
+                    </h2>
+                    <p className="text-gray-600 mt-1">
+                      Review and modify student names before generating certificates
+                    </p>
+                  </div>
+                  <button
+                    onClick={cancelEditMode}
+                    className="text-gray-400 hover:text-gray-600 transition-colors"
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div className="space-y-4 mb-6 max-h-96 overflow-y-auto">
+                  {editingStudents.map((student, index) => (
+                    <div key={index} className="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                      <div className="flex items-start gap-3">
+                        <span className="text-sm font-bold text-gray-700 mt-2 w-8">{index + 1}.</span>
+                        <div className="flex-1 space-y-3">
+                          {/* Student Name */}
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">
+                              Student Name
+                            </label>
+                            <input
+                              type="text"
+                              value={student.name}
+                              onChange={(e) => updateEditingStudent(index, 'name', e.target.value)}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white text-gray-900 placeholder-gray-400"
+                              placeholder="Enter student name"
+                            />
+                          </div>
+                          
+                          {/* Event Name */}
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">
+                              Event Name
+                            </label>
+                            <input
+                              type="text"
+                              value={student.eventName || ''}
+                              onChange={(e) => updateEditingStudent(index, 'eventName', e.target.value)}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white text-gray-900 placeholder-gray-400"
+                              placeholder="e.g., Tech Conference 2025"
+                            />
+                          </div>
+                          
+                          {/* Certificate Type */}
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">
+                              Certificate Type
+                            </label>
+                            <select
+                              value={student.certificateType || 'Event Participation'}
+                              onChange={(e) => updateEditingStudent(index, 'certificateType', e.target.value)}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white text-gray-900"
+                            >
+                              <option value="Event Participation">🎯 Event Participation</option>
+                              <option value="Achievement Award">🏆 Achievement Award</option>
+                              <option value="Workshop Completion">📚 Workshop Completion</option>
+                            </select>
+                          </div>
+                        </div>
+                        
+                        {/* Remove Button */}
+                        <button
+                          onClick={() => removeEditingStudent(index)}
+                          className="text-red-600 hover:text-red-700 p-2 hover:bg-red-50 rounded-lg transition-colors mt-1"
+                          title="Remove student"
+                        >
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  onClick={addNewStudent}
+                  className="w-full mb-6 py-3 border-2 border-dashed border-indigo-300 text-indigo-600 rounded-lg hover:border-indigo-400 hover:bg-indigo-50 transition-colors font-medium flex items-center justify-center gap-2"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                  </svg>
+                  Add Another Student
+                </button>
+
+                <div className="flex gap-3">
+                  <button
+                    onClick={cancelEditMode}
+                    className="flex-1 px-6 py-3 border-2 border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={saveEditedStudents}
+                    className="flex-1 px-6 py-3 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-lg hover:from-indigo-700 hover:to-indigo-800 transition-all font-semibold shadow-lg shadow-indigo-500/50 flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
+                    Save Changes
+                  </button>
+                </div>
+
+                <p className="text-xs text-gray-500 text-center mt-4">
+                  💡 Changes will be saved to the database and override the uploaded list
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Student List */}
           {students.length > 0 && (
             <div className="bg-white/80 backdrop-blur-sm rounded-xl p-6 shadow-lg border border-gray-200/50 mb-8">
@@ -550,12 +947,23 @@ export default function CertificatePage() {
                 <h3 className="text-lg font-semibold text-gray-900">
                   Uploaded Students ({students.length})
                 </h3>
-                <button
-                  onClick={clearStudents}
-                  className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm transition-colors"
-                >
-                  Clear All
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={startEditMode}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm transition-colors flex items-center gap-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    Edit List
+                  </button>
+                  <button
+                    onClick={clearStudents}
+                    className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm transition-colors"
+                  >
+                    Clear All
+                  </button>
+                </div>
               </div>
               <div className="max-h-96 overflow-y-auto">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -702,6 +1110,8 @@ export default function CertificatePage() {
           </div>
         </div>
       </div>
+
+
     </div>
   )
 }
