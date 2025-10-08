@@ -671,6 +671,13 @@ export default function DegreePage() {
                   </p>
                 </div>
               )}
+              
+              <button 
+                onClick={() => router.push('/admin/degree-nft-viewer')}
+                className="w-full mt-3 bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg transition-colors flex items-center justify-center"
+              >
+                🎨 View Degree NFTs
+              </button>
             </div>
           </div>
 

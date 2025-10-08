@@ -7,9 +7,10 @@ import {
   generateCertificateMetadata,
 } from '@/lib/lighthouse-service';
 
-const CONTRACT_ABI = [
-  'function mintCertificate(address recipient, string memory studentName, string memory eventName, string memory issueDate, string memory metadataURI) public returns (uint256)',
+const DEGREE_CONTRACT_ABI = [
+  'function mintDegreeCertificate(address recipient, string memory studentName, string memory degreeProgram, string memory specialization, uint256 graduationYear, string memory gpa, string memory issueDate, string memory metadataURI) public returns (uint256)',
   'function totalSupply() public view returns (uint256)',
+  'function getDegreeCertificate(uint256 tokenId) public view returns (string memory studentName, string memory degreeProgram, string memory specialization, uint256 graduationYear, string memory gpa, string memory issueDate, uint256 timestamp)',
 ];
 
 interface DegreeRequest {
@@ -69,22 +70,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Use the event contract address for now since they share the same contract
-    // The database stores them separately for organization purposes
-    const { data: eventCollection } = await supabase
-      .from('certificate_collections')
-      .select('contract_address')
-      .eq('is_active', true)
-      .eq('collection_type', 'event')
-      .single();
-
-    const contractAddress = eventCollection?.contract_address || collections.contract_address;
-    const privateKey = process.env.WALLET_PRIVATE_KEY;
-    const rpcUrl = process.env.RPC_URL || 'https://sepolia.infura.io/v3/YOUR_INFURA_KEY';
+    // Use dedicated degree contract address
+    // Prioritize environment variable for degree contract, then fall back to database
+    const contractAddress = process.env.NEXT_PUBLIC_DEGREE_CONTRACT_ADDRESS || 
+                           collections.contract_address;
+    const privateKey = process.env.DEPLOYER_PRIVATE_KEY;
+    const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL;
 
     if (!privateKey) {
       return NextResponse.json(
-        { success: false, error: 'Wallet private key not configured' },
+        { success: false, error: 'DEPLOYER_PRIVATE_KEY not configured in environment variables' },
+        { status: 500 }
+      );
+    }
+
+    if (!contractAddress) {
+      return NextResponse.json(
+        { success: false, error: 'Degree contract address not found. Please configure NEXT_PUBLIC_DEGREE_CONTRACT_ADDRESS in .env' },
+        { status: 500 }
+      );
+    }
+
+    if (!rpcUrl) {
+      return NextResponse.json(
+        { success: false, error: 'RPC URL not configured. Please configure NEXT_PUBLIC_RPC_URL in .env' },
         { status: 500 }
       );
     }
@@ -92,7 +101,7 @@ export async function POST(request: NextRequest) {
     // Setup blockchain connection
     const provider = new ethers.JsonRpcProvider(rpcUrl);
     const wallet = new ethers.Wallet(privateKey, provider);
-    const contract = new ethers.Contract(contractAddress, CONTRACT_ABI, wallet);
+    const contract = new ethers.Contract(contractAddress, DEGREE_CONTRACT_ABI, wallet);
 
     const results = [];
     let successCount = 0;
@@ -103,16 +112,45 @@ export async function POST(request: NextRequest) {
       console.log(`\n🎓 Processing degree ${i + 1}/${body.degrees.length}: ${degree.studentName}`);
 
       try {
-        // Generate a placeholder image URI (you can generate actual degree images later)
-        const placeholderImage = 'https://gateway.lighthouse.storage/ipfs/QmYourDegreeImageHash';
+        // Step 1: Generate degree certificate image as PNG
+        console.log('  🎨 Generating degree certificate PNG image...');
+        const { generateDegreeCertificatePNG } = await import('@/lib/certificate-image-generator');
         
-        // Generate metadata for degree certificate using the correct function signature
+        const certificateImageBuffer = await generateDegreeCertificatePNG({
+          studentName: degree.studentName,
+          degreeProgram: degree.degreeProgram,
+          specialization: degree.specialization,
+          graduationYear: degree.graduationYear,
+          gpa: degree.gpa,
+          honors: degree.honors,
+          issueDate: degree.issueDate,
+          issuerName: degree.issuerName || 'Registrar',
+          issuerDesignation: degree.issuerDesignation || 'Controller of Examinations',
+        });
+
+        // Step 2: Upload degree certificate image to IPFS
+        console.log('  📸 Uploading degree certificate PNG to IPFS...');
+        const { uploadImageToLighthouse } = await import('@/lib/lighthouse-service');
+        const imageUploadResult = await uploadImageToLighthouse(
+          certificateImageBuffer,
+          `degree-${degree.studentName.replace(/\s+/g, '-').toLowerCase()}-${degree.graduationYear}.png`
+        );
+
+        let imageUri = 'ipfs://QmDefaultDegreeCertificateImage'; // Fallback
+        if (imageUploadResult.ipfsHash) {
+          imageUri = imageUploadResult.uri;
+          console.log('  ✅ Image uploaded:', imageUri);
+        } else {
+          console.log('  ⚠️  Image upload failed, using placeholder');
+        }
+
+        // Step 3: Generate metadata for degree certificate
         const baseMetadata = generateCertificateMetadata(
           degree.studentName,
-          `${degree.degreeProgram} - ${degree.specialization}`,
+          `${degree.degreeProgram} in ${degree.specialization}`,
           degree.issueDate,
           degree.description,
-          placeholderImage,
+          imageUri, // Use uploaded image URI
           degree.honors,
           degree.issuerName || 'Registrar',
           degree.issuerDesignation || 'Controller of Examinations'
@@ -152,24 +190,32 @@ export async function POST(request: NextRequest) {
           ],
         };
 
-        // Upload metadata to Lighthouse
-        console.log(`📤 Uploading metadata to Lighthouse...`);
-        const metadataURI = await uploadMetadataToLighthouse(metadata);
-        console.log(`✅ Metadata uploaded: ${metadataURI}`);
+        // Step 4: Upload metadata to Lighthouse
+        console.log('  ☁️  Uploading metadata to Lighthouse...');
+        const uploadResult = await uploadMetadataToLighthouse(metadata);
+        
+        if (uploadResult.error || !uploadResult.ipfsHash) {
+          throw new Error(`IPFS upload failed: ${uploadResult.error}`);
+        }
+        
+        console.log('  ✅ Metadata uploaded:', uploadResult.uri);
 
-        // Mint NFT on blockchain
-        console.log(`⛓️  Minting NFT on blockchain...`);
-        const tx = await contract.mintCertificate(
+        // Step 5: Mint NFT on blockchain using the correct degree contract function
+        console.log('  ⛓️  Minting degree NFT on blockchain...');
+        const tx = await contract.mintDegreeCertificate(
           degree.recipientAddress,
           degree.studentName,
-          `${degree.degreeProgram} in ${degree.specialization}`,
+          degree.degreeProgram,
+          degree.specialization,
+          degree.graduationYear,
+          degree.gpa.toString(),
           degree.issueDate,
-          metadataURI
+          uploadResult.uri
         );
 
-        console.log(`⏳ Transaction sent: ${tx.hash}`);
+        console.log('  ⏳ Transaction sent:', tx.hash);
         const receipt = await tx.wait();
-        console.log(`✅ Transaction confirmed in block ${receipt.blockNumber}`);
+        console.log(`  ✅ Transaction confirmed in block ${receipt.blockNumber}`);
 
         // Get token ID from logs
         const totalSupply = await contract.totalSupply();
@@ -182,7 +228,9 @@ export async function POST(request: NextRequest) {
           specialization: degree.specialization,
           tokenId,
           transactionHash: tx.hash,
-          metadataURI,
+          metadataURI: uploadResult.uri,
+          imageURI: imageUri,
+          imageIPFSHash: imageUploadResult.ipfsHash || null,
         });
 
         successCount++;

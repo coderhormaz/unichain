@@ -46,12 +46,22 @@ export default function NFTViewerPage() {
     <div className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50 p-8">
       <div className="max-w-7xl mx-auto">
         <div className="bg-white rounded-lg shadow-xl p-8 mb-8">
-          <h1 className="text-4xl font-bold text-gray-800 mb-2">
-            🎨 NFT Certificate Viewer
-          </h1>
-          <p className="text-gray-600">
-            View your minted certificate NFTs with images!
-          </p>
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-4xl font-bold text-gray-800 mb-2">
+                🎨 Event Certificate NFT Viewer
+              </h1>
+              <p className="text-gray-600">
+                View your minted event certificate NFTs with images!
+              </p>
+            </div>
+            <a
+              href="/admin/degree-nft-viewer"
+              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            >
+              🎓 View Degree Certificates
+            </a>
+          </div>
         </div>
 
         {loading ? (
