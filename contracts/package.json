@@ -1,0 +1,41 @@
+{
+  "name": "@openzeppelin/contracts",
+  "description": "Secure Smart Contract library for Solidity",
+  "version": "5.0.0",
+  "files": [
+    "**/*.sol",
+    "/build/contracts/*.json",
+    "!/mocks/**/*"
+  ],
+  "scripts": {
+    "test": "hardhat test",
+    "test:inheritance": "node scripts/inheritanceOrdering.js artifacts/build-info/*",
+    "test:generation": "scripts/generate/run.js",
+    "compile": "hardhat compile",
+    "coverage": "env COVERAGE=true hardhat coverage",
+    "docs": "oz-docs",
+    "docs:watch": "npm run docs watch contracts 'docs/*.hbs'",
+    "prepare-docs": "scripts/prepare-docs.sh",
+    "release": "scripts/release/release.sh",
+    "version": "scripts/release/version.sh",
+    "verify-partial": "true"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OpenZeppelin/openzeppelin-contracts.git"
+  },
+  "keywords": [
+    "solidity",
+    "ethereum",
+    "smart",
+    "contracts",
+    "security",
+    "zeppelin"
+  ],
+  "author": "OpenZeppelin Community <maintainers@openzeppelin.org>",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/OpenZeppelin/openzeppelin-contracts/issues"
+  },
+  "homepage": "https://openzeppelin.com/contracts/"
+}

@@ -23,6 +23,8 @@ export default function CertificatePage() {
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'success' | 'error'>('idle')
   const [uploadMessage, setUploadMessage] = useState('')
   const [generatingCertificate, setGeneratingCertificate] = useState<number | null>(null)
+  const [mintingBlockchain, setMintingBlockchain] = useState(false)
+  const [mintingProgress, setMintingProgress] = useState({ current: 0, total: 0 })
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
@@ -275,6 +277,77 @@ export default function CertificatePage() {
     alert(`Certificate generation complete!\nSuccessful: ${successCount}\nErrors: ${errorCount}`)
   }
 
+  const mintBlockchainCertificates = async () => {
+    if (students.length === 0) {
+      alert('No students to mint certificates for!')
+      return
+    }
+
+    if (!confirm(`This will mint ${students.length} NFT certificates on the blockchain. Continue?`)) {
+      return
+    }
+
+    setMintingBlockchain(true)
+    setMintingProgress({ current: 0, total: students.length })
+
+    try {
+      // Generate unique wallet addresses for each student
+      const { ethers } = await import('ethers');
+      
+      const certificatesToMint = students.map(student => {
+        // Generate a deterministic wallet address based on student name
+        // In production, you should use actual student wallet addresses
+        const randomWallet = ethers.Wallet.createRandom();
+        
+        return {
+          studentName: student.name,
+          recipientAddress: randomWallet.address, // Use generated wallet address
+          eventName: 'Certificate of Excellence',
+          achievement: 'Outstanding Performance',
+          description: `Certificate awarded to ${student.name} for exceptional achievement`,
+          issueDate: new Date().toISOString().split('T')[0],
+          issuerName: 'Admin',
+          issuerDesignation: 'Director'
+        };
+      })
+
+      const response = await fetch('/api/blockchain/batch-mint', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ certificates: certificatesToMint })
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to mint certificates')
+      }
+
+      setUploadStatus('success')
+      setUploadMessage(`🎉 Successfully minted ${result.successful} out of ${students.length} certificates on blockchain!`)
+
+      if (result.failed > 0) {
+        console.error('Failed mints:', result.results.filter((r: any) => !r.success))
+        alert(`Minted ${result.successful} certificates. ${result.failed} failed. Check console for details.`)
+      } else {
+        // Show success modal with option to view NFTs
+        const viewNFTs = confirm(`🎉 Successfully minted ${result.successful} NFT certificates!\n\nWould you like to view them now?`);
+        if (viewNFTs) {
+          router.push('/admin/nft-viewer');
+        }
+      }
+
+    } catch (error) {
+      setUploadStatus('error')
+      setUploadMessage(`Error minting certificates: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    } finally {
+      setMintingBlockchain(false)
+      setMintingProgress({ current: 0, total: 0 })
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -383,15 +456,54 @@ export default function CertificatePage() {
                   <CubeTransparentIcon className="h-6 w-6 text-white" />
                 </div>
                 <h3 className="text-lg font-semibold text-gray-900 ml-3">
-                  Blockchain
+                  Blockchain NFTs
                 </h3>
               </div>
               <p className="text-gray-600 mb-4 text-sm">
-                Host certificates on blockchain for immutable verification
+                Mint certificates as NFTs on Ethereum Sepolia blockchain
               </p>
-              <button className="w-full bg-purple-600 hover:bg-purple-700 text-white py-2 px-4 rounded-lg transition-colors">
-                Coming Soon
+              <button 
+                onClick={mintBlockchainCertificates}
+                disabled={students.length === 0 || mintingBlockchain}
+                className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white py-2 px-4 rounded-lg transition-colors flex items-center justify-center"
+              >
+                {mintingBlockchain ? (
+                  <>
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                    Minting {mintingProgress.current}/{mintingProgress.total}...
+                  </>
+                ) : students.length === 0 ? (
+                  'No Students'
+                ) : (
+                  `Mint ${students.length} NFTs`
+                )}
               </button>
+              
+              {/* View All NFTs Button */}
+              <button 
+                onClick={() => router.push('/admin/nft-viewer')}
+                className="w-full mt-3 bg-indigo-600 hover:bg-indigo-700 text-white py-2 px-4 rounded-lg transition-colors flex items-center justify-center"
+              >
+                <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+                View All NFT Certificates
+              </button>
+              
+              {mintingBlockchain && (
+                <div className="mt-3">
+                  <div className="w-full bg-gray-200 rounded-full h-2">
+                    <div 
+                      className="bg-purple-600 h-2 rounded-full transition-all duration-300"
+                      style={{ width: `${(mintingProgress.current / mintingProgress.total) * 100}%` }}
+                    ></div>
+                  </div>
+                  <p className="text-xs text-gray-600 mt-1 text-center">
+                    Uploading to IPFS and minting on blockchain...
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Auto Email System */}

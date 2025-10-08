@@ -19,23 +19,40 @@ export class TimetableService {
     this.supabase = supabase;
   }
 
-  // Department operations
-  async createDepartment(department: Omit<Department, 'id' | 'createdAt' | 'updatedAt'>): Promise<Department | null> {
-    const { data, error } = await this.supabase
-      .from('departments')
-      .insert([{
-        name: department.name,
-        code: department.code
-      }])
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error creating department:', error);
-      return null;
+  // Helper method to parse Supabase errors
+  private parseError(error: any): string {
+    if (error.code === '23505') {
+      return 'This record already exists. Please use a different identifier.';
     }
+    if (error.code === '23503') {
+      return 'Referenced record not found. Please check your data.';
+    }
+    return error.message || 'An unknown error occurred';
+  }
 
-    return this.mapDepartment(data);
+  // Department operations
+  async createDepartment(department: Omit<Department, 'id' | 'createdAt' | 'updatedAt'>): Promise<{ data: Department | null; error: string | null }> {
+    try {
+      const { data, error } = await this.supabase
+        .from('departments')
+        .insert([{
+          name: department.name,
+          code: department.code
+        }])
+        .select()
+        .single();
+
+      if (error) {
+        console.error('Error creating department:', error);
+        const errorMsg = this.parseError(error);
+        return { data: null, error: errorMsg };
+      }
+
+      return { data: this.mapDepartment(data), error: null };
+    } catch (err) {
+      console.error('Exception creating department:', err);
+      return { data: null, error: 'An unexpected error occurred' };
+    }
   }
 
   async getDepartments(): Promise<Department[]> {
@@ -61,7 +78,7 @@ export class TimetableService {
   }
 
   // Faculty operations
-  async createFaculty(faculty: Omit<Faculty, 'id' | 'createdAt' | 'updatedAt'>): Promise<Faculty | null> {
+  async createFaculty(faculty: Omit<Faculty, 'id' | 'createdAt' | 'updatedAt'>): Promise<{ data: Faculty | null; error: string | null }> {
     const { data, error } = await this.supabase
       .from('faculties')
       .insert([{
@@ -77,10 +94,11 @@ export class TimetableService {
 
     if (error) {
       console.error('Error creating faculty:', error);
-      return null;
+      const errorMsg = this.parseError(error);
+      return { data: null, error: errorMsg };
     }
 
-    return this.mapFaculty(data);
+    return { data: this.mapFaculty(data), error: null };
   }
 
   async getFaculties(): Promise<Faculty[]> {
@@ -97,9 +115,9 @@ export class TimetableService {
   }
 
   // Subject operations
-  async createSubject(subject: Omit<Subject, 'id' | 'createdAt' | 'updatedAt'>): Promise<Subject | null> {
+  async createSubject(subject: Omit<Subject, 'id' | 'createdAt' | 'updatedAt'>): Promise<{ data: Subject | null; error: string | null }> {
     const { data, error } = await this.supabase
-      .from('subjects')
+      .from('timetable_subjects')
       .insert([{
         name: subject.name,
         code: subject.code,
@@ -115,15 +133,16 @@ export class TimetableService {
 
     if (error) {
       console.error('Error creating subject:', error);
-      return null;
+      const errorMsg = this.parseError(error);
+      return { data: null, error: errorMsg };
     }
 
-    return this.mapSubject(data);
+    return { data: this.mapSubject(data), error: null };
   }
 
   async getSubjects(): Promise<Subject[]> {
     const { data, error } = await this.supabase
-      .from('subjects')
+      .from('timetable_subjects')
       .select('*');
 
     if (error) {
@@ -133,9 +152,23 @@ export class TimetableService {
 
     return data.map(this.mapSubject);
   }
+  
+  async getSubjectsByDepartment(departmentId: string): Promise<Subject[]> {
+    const { data, error } = await this.supabase
+      .from('subjects')
+      .select('*')
+      .contains('class_ids', [departmentId]);
+
+    if (error) {
+      console.error('Error fetching subjects by department:', error);
+      return [];
+    }
+
+    return data.map(this.mapSubject);
+  }
 
   // Classroom operations
-  async createClassroom(classroom: Omit<Classroom, 'id' | 'createdAt' | 'updatedAt'>): Promise<Classroom | null> {
+  async createClassroom(classroom: Omit<Classroom, 'id' | 'createdAt' | 'updatedAt'>): Promise<{ data: Classroom | null; error: string | null }> {
     const { data, error } = await this.supabase
       .from('classrooms')
       .insert([{
@@ -150,10 +183,11 @@ export class TimetableService {
 
     if (error) {
       console.error('Error creating classroom:', error);
-      return null;
+      const errorMsg = this.parseError(error);
+      return { data: null, error: errorMsg };
     }
 
-    return this.mapClassroom(data);
+    return { data: this.mapClassroom(data), error: null };
   }
 
   async getClassrooms(): Promise<Classroom[]> {
@@ -193,25 +227,35 @@ export class TimetableService {
 
     // Create timetable entries
     if (timetable.entries.length > 0) {
-      const entriesData = timetable.entries.map(entry => ({
-        timetable_id: data.id,
-        time_slot: entry.timeSlot,
-        subject_id: entry.subjectId,
-        faculty_id: entry.facultyId,
-        classroom_id: entry.classroomId,
-        class_id: entry.classId,
-        division_id: entry.divisionId,
-        batch_id: entry.batchId,
-        is_special_slot: entry.isSpecialSlot,
-        special_slot_id: entry.specialSlotId
-      }));
+      const entriesData = timetable.entries.map(entry => {
+        const entryData: any = {
+          timetable_id: data.id,
+          time_slot: entry.timeSlot,
+          is_special_slot: entry.isSpecialSlot || false
+        };
+        
+        // Only add fields if they have valid values (not empty strings or null/undefined)
+        if (entry.subjectId && entry.subjectId !== '') entryData.subject_id = entry.subjectId;
+        if (entry.facultyId && entry.facultyId !== '') entryData.faculty_id = entry.facultyId;
+        if (entry.classroomId && entry.classroomId !== '') entryData.classroom_id = entry.classroomId;
+        if (entry.classId && entry.classId !== '') entryData.class_id = entry.classId;
+        if (entry.divisionId && entry.divisionId !== '') entryData.division_id = entry.divisionId;
+        if (entry.batchId && entry.batchId !== '') entryData.batch_id = entry.batchId;
+        if (entry.specialSlotId && entry.specialSlotId !== '') entryData.special_slot_id = entry.specialSlotId;
+        
+        return entryData;
+      });
 
+      console.log('Creating timetable entries:', entriesData.length, 'entries');
+      console.log('Sample entry:', JSON.stringify(entriesData[0], null, 2));
+      
       const { error: entriesError } = await this.supabase
         .from('timetable_entries')
         .insert(entriesData);
 
       if (entriesError) {
         console.error('Error creating timetable entries:', entriesError);
+        console.error('Error details:', JSON.stringify(entriesError, null, 2));
       }
     }
 
@@ -221,10 +265,8 @@ export class TimetableService {
   async getTimetables(departmentId?: string): Promise<Timetable[]> {
     let query = this.supabase
       .from('timetables')
-      .select(`
-        *,
-        timetable_entries (*)
-      `);
+      .select('*')
+      .order('created_at', { ascending: false });
 
     if (departmentId) {
       query = query.eq('department_id', departmentId);
@@ -240,20 +282,42 @@ export class TimetableService {
     return data.map(this.mapTimetable);
   }
 
+  async getTimetableEntries(timetableId: string): Promise<any[]> {
+    const { data, error } = await this.supabase
+      .from('timetable_entries')
+      .select('*')
+      .eq('timetable_id', timetableId);
+
+    if (error) {
+      console.error('Error fetching timetable entries:', error);
+      return [];
+    }
+
+    return data || [];
+  }
+
   async approveTimetable(timetableId: string, approvedBy: string): Promise<boolean> {
-    const { error } = await this.supabase
+    const { data, error } = await this.supabase
       .from('timetables')
       .update({
         is_approved: true,
         approved_at: new Date().toISOString(),
         approved_by: approvedBy
       })
-      .eq('id', timetableId);
+      .eq('id', timetableId)
+      .select();
 
     if (error) {
-      console.error('Error approving timetable:', error);
-      return false;
+      console.error('Error approving timetable:', JSON.stringify(error, null, 2));
+      throw new Error(`Failed to approve timetable: ${error.message}`);
     }
+
+    if (!data || data.length === 0) {
+      console.error('No timetable found with ID:', timetableId);
+      throw new Error('Timetable not found');
+    }
+
+    console.log('Successfully approved timetable:', data[0]);
 
     return true;
   }
@@ -316,7 +380,7 @@ export class TimetableService {
   // Constraints operations
   async getConstraints(): Promise<Constraint[]> {
     const { data, error } = await this.supabase
-      .from('constraints')
+      .from('timetable_constraints')
       .select('*')
       .eq('is_active', true);
 
@@ -330,7 +394,7 @@ export class TimetableService {
 
   async updateConstraint(constraintId: string, updates: Partial<Constraint>): Promise<boolean> {
     const { error } = await this.supabase
-      .from('constraints')
+      .from('timetable_constraints')
       .update({
         description: updates.description,
         parameters: updates.parameters,
@@ -345,6 +409,27 @@ export class TimetableService {
     }
 
     return true;
+  }
+  
+  async createConstraint(constraint: Omit<Constraint, 'id'>): Promise<Constraint | null> {
+    const { data, error } = await this.supabase
+      .from('timetable_constraints')
+      .insert([{
+        type: constraint.type,
+        description: constraint.description,
+        parameters: constraint.parameters,
+        priority: constraint.priority,
+        is_active: constraint.isActive
+      }])
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Error creating constraint:', error);
+      return null;
+    }
+
+    return this.mapConstraint(data);
   }
 
   // Special slots operations

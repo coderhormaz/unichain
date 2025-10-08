@@ -105,10 +105,10 @@ export interface SpecialSlot {
 export interface TimetableEntry {
   id: string;
   timeSlot: TimeSlot;
-  subjectId: string;
-  facultyId: string;
-  classroomId: string;
-  classId: string;
+  subjectId?: string;
+  facultyId?: string;
+  classroomId?: string;
+  classId?: string;
   divisionId?: string;
   batchId?: string;
   isSpecialSlot: boolean;
