@@ -5,7 +5,9 @@ import { supabase } from '@/lib/supabase';
 import {
   uploadMetadataToLighthouse,
   generateCertificateMetadata,
+  uploadImageToLighthouse,
 } from '@/lib/lighthouse-service';
+import { generateDegreeCertificatePNG } from '@/lib/unified-degree-generator-server';
 
 const DEGREE_CONTRACT_ABI = [
   'function mintDegreeCertificate(address recipient, string memory studentName, string memory degreeProgram, string memory specialization, uint256 graduationYear, string memory gpa, string memory issueDate, string memory metadataURI) public returns (uint256)',
@@ -112,9 +114,9 @@ export async function POST(request: NextRequest) {
       console.log(`\n🎓 Processing degree ${i + 1}/${body.degrees.length}: ${degree.studentName}`);
 
       try {
-        // Step 1: Generate degree certificate image as PNG
-        console.log('  🎨 Generating degree certificate PNG image...');
-        const { generateDegreeCertificatePNG } = await import('@/lib/certificate-image-generator');
+        // Step 1: Generate degree certificate PNG using unified generator
+        // This ensures the NFT image is IDENTICAL to the downloadable PDF
+        console.log('  📄 Generating degree certificate PNG (matches PDF design)...');
         
         const certificateImageBuffer = await generateDegreeCertificatePNG({
           studentName: degree.studentName,
@@ -122,15 +124,12 @@ export async function POST(request: NextRequest) {
           specialization: degree.specialization,
           graduationYear: degree.graduationYear,
           gpa: degree.gpa,
-          honors: degree.honors,
           issueDate: degree.issueDate,
-          issuerName: degree.issuerName || 'Registrar',
-          issuerDesignation: degree.issuerDesignation || 'Controller of Examinations',
+          studentId: degree.studentId,
         });
 
         // Step 2: Upload degree certificate image to IPFS
         console.log('  📸 Uploading degree certificate PNG to IPFS...');
-        const { uploadImageToLighthouse } = await import('@/lib/lighthouse-service');
         const imageUploadResult = await uploadImageToLighthouse(
           certificateImageBuffer,
           `degree-${degree.studentName.replace(/\s+/g, '-').toLowerCase()}-${degree.graduationYear}.png`

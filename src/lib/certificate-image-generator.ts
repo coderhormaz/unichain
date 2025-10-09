@@ -173,104 +173,125 @@ interface DegreeCertificateData {
 
 /**
  * Generate a degree certificate image as SVG
+ * Simple design that renders well with Sharp (like event certificates)
  */
 export function generateDegreeCertificateSVG(data: DegreeCertificateData): string {
-  const { studentName, degreeProgram, specialization, graduationYear, gpa, honors, issueDate, issuerName, issuerDesignation } = data;
+  const { studentName, degreeProgram, specialization, graduationYear, gpa, issueDate, issuerName, issuerDesignation } = data;
+
+  // Calculate honor text based on GPA
+  let honorText = `CGPA: ${gpa.toFixed(2)}`;
+  if (gpa >= 9.5) {
+    honorText += ' (First Class with Distinction)';
+  } else if (gpa >= 8.5) {
+    honorText += ' (First Class with Honours)';
+  } else if (gpa >= 7.5) {
+    honorText += ' (First Class)';
+  }
 
   const svg = `
-<svg width="900" height="650" xmlns="http://www.w3.org/2000/svg">
-  <!-- Background with gradient -->
-  <rect width="900" height="650" fill="url(#degreeGrad)"/>
+<svg width="1200" height="850" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background gradient with maroon/burgundy -->
+  <rect width="1200" height="850" fill="url(#degreeGrad)"/>
   
   <!-- Gradient Definition -->
   <defs>
     <linearGradient id="degreeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#1e3c72;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#2a5298;stop-opacity:1" />
+      <stop offset="0%" style="stop-color:#8B0000;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#B8860B;stop-opacity:1" />
     </linearGradient>
   </defs>
   
-  <!-- Outer Border -->
-  <rect x="30" y="30" width="840" height="590" fill="none" stroke="#FFD700" stroke-width="4" rx="15"/>
-  <rect x="40" y="40" width="820" height="570" fill="none" stroke="#FFD700" stroke-width="2" rx="12"/>
+  <!-- Elegant borders -->
+  <rect x="40" y="40" width="1120" height="770" fill="none" stroke="#FFD700" stroke-width="5" rx="15"/>
+  <rect x="50" y="50" width="1100" height="750" fill="none" stroke="#FFD700" stroke-width="2" rx="12"/>
+  
+  <!-- Corner decorations -->
+  <circle cx="90" cy="90" r="20" fill="rgba(255,215,0,0.3)"/>
+  <circle cx="1110" cy="90" r="20" fill="rgba(255,215,0,0.3)"/>
+  <circle cx="90" cy="760" r="20" fill="rgba(255,215,0,0.3)"/>
+  <circle cx="1110" cy="760" r="20" fill="rgba(255,215,0,0.3)"/>
   
   <!-- University Header -->
-  <text x="450" y="90" font-family="Georgia, serif" font-size="42" font-weight="bold" fill="#FFD700" text-anchor="middle">
+  <text x="600" y="120" font-family="Georgia, serif" font-size="48" font-weight="bold" fill="#FFD700" text-anchor="middle">
+    UNIVERSITY OF EXCELLENCE
+  </text>
+  <text x="600" y="155" font-family="Georgia, serif" font-size="20" font-style="italic" fill="white" text-anchor="middle" opacity="0.9">
+    Established 1965 • Accredited by UGC • NAAC Grade A++
+  </text>
+  
+  <!-- Decorative line -->
+  <line x1="350" y1="170" x2="850" y2="170" stroke="#FFD700" stroke-width="2" opacity="0.7"/>
+  
+  <!-- Main Title -->
+  <rect x="250" y="190" width="700" height="70" fill="rgba(139,0,0,0.8)" rx="10"/>
+  <text x="600" y="235" font-family="Georgia, serif" font-size="42" font-weight="bold" fill="white" text-anchor="middle">
     DEGREE CERTIFICATE
   </text>
-  <text x="450" y="120" font-family="Georgia, serif" font-size="18" fill="white" text-anchor="middle" opacity="0.9">
+  
+  <!-- This is to certify that -->
+  <text x="600" y="300" font-family="Georgia, serif" font-size="22" font-style="italic" fill="white" text-anchor="middle" opacity="0.9">
     This is to certify that
   </text>
   
-  <!-- Decorative Line -->
-  <line x1="280" y1="135" x2="620" y2="135" stroke="#FFD700" stroke-width="2" opacity="0.7"/>
-  
   <!-- Student Name Box -->
-  <rect x="150" y="155" width="600" height="90" fill="rgba(255,255,255,0.15)" rx="12"/>
-  <text x="450" y="210" font-family="Georgia, serif" font-size="38" font-weight="bold" fill="white" text-anchor="middle">
-    ${studentName.toUpperCase()}
+  <rect x="200" y="320" width="800" height="90" fill="rgba(255,255,255,0.15)" rx="12"/>
+  <text x="600" y="375" font-family="Georgia, serif" font-size="44" font-weight="bold" fill="white" text-anchor="middle">
+    ${studentName}
   </text>
   
-  <!-- Degree Award Text -->
-  <text x="450" y="280" font-family="Georgia, serif" font-size="20" fill="white" text-anchor="middle" opacity="0.9">
-    has been awarded the degree of
+  <!-- Degree text -->
+  <text x="600" y="445" font-family="Georgia, serif" font-size="20" fill="white" text-anchor="middle" opacity="0.9">
+    has successfully fulfilled all academic requirements and
+  </text>
+  <text x="600" y="475" font-family="Georgia, serif" font-size="20" fill="white" text-anchor="middle" opacity="0.9">
+    demonstrated exemplary scholarship to be conferred the degree of
   </text>
   
   <!-- Degree Program Box -->
-  <rect x="120" y="295" width="660" height="100" fill="rgba(255,215,0,0.1)" stroke="#FFD700" stroke-width="2" rx="10"/>
-  <text x="450" y="335" font-family="Georgia, serif" font-size="28" font-weight="bold" fill="#FFD700" text-anchor="middle">
+  <rect x="180" y="495" width="840" height="110" fill="rgba(255,215,0,0.15)" stroke="#FFD700" stroke-width="3" rx="12"/>
+  <text x="600" y="540" font-family="Georgia, serif" font-size="36" font-weight="bold" fill="#FFD700" text-anchor="middle">
     ${degreeProgram}
   </text>
-  <text x="450" y="370" font-family="Georgia, serif" font-size="22" fill="white" text-anchor="middle">
-    ${specialization}
+  <text x="600" y="575" font-family="Georgia, serif" font-size="28" fill="white" text-anchor="middle">
+    in ${specialization}
   </text>
   
-  <!-- Academic Performance -->
-  <g transform="translate(120, 420)">
-    <text x="0" y="0" font-family="Georgia, serif" font-size="18" fill="white" opacity="0.9">
-      <tspan x="0" dy="0">Graduation Year: </tspan>
-      <tspan font-weight="bold" fill="#FFD700">${graduationYear}</tspan>
-    </text>
-    <text x="0" y="25" font-family="Georgia, serif" font-size="18" fill="white" opacity="0.9">
-      <tspan x="0" dy="0">CGPA: </tspan>
-      <tspan font-weight="bold" fill="#FFD700">${gpa.toFixed(2)}</tspan>
-    </text>
-    ${honors ? `
-    <text x="0" y="50" font-family="Georgia, serif" font-size="18" fill="white" opacity="0.9">
-      <tspan x="0" dy="0">Honors: </tspan>
-      <tspan font-weight="bold" fill="#FFD700">${honors}</tspan>
-    </text>
-    ` : ''}
-  </g>
+  <!-- CGPA and Honors -->
+  <text x="600" y="630" font-family="Georgia, serif" font-size="22" font-style="italic" fill="white" text-anchor="middle" opacity="0.9">
+    ${honorText}
+  </text>
+  
+  <!-- Graduation Date -->
+  <text x="600" y="665" font-family="Georgia, serif" font-size="20" fill="white" text-anchor="middle" opacity="0.9">
+    Conferred on ${new Date(graduationYear, 5, 15).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
+  </text>
   
   <!-- Issue Date -->
-  <text x="450" y="${honors ? 510 : 485}" font-family="Georgia, serif" font-size="16" fill="white" text-anchor="middle" opacity="0.8">
+  <text x="600" y="700" font-family="Georgia, serif" font-size="18" fill="white" text-anchor="middle" opacity="0.8">
     Issued on: ${new Date(issueDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
   </text>
   
-  <!-- Issuer Signature -->
-  ${issuerName ? `
-  <g transform="translate(450, ${honors ? 540 : 515})">
-    <text x="0" y="0" font-family="Georgia, serif" font-size="18" fill="white" text-anchor="middle" font-weight="bold">
-      ${issuerName}
-    </text>
-    <line x1="-100" y1="10" x2="100" y2="10" stroke="#FFD700" stroke-width="2" opacity="0.8"/>
-    <text x="0" y="30" font-family="Georgia, serif" font-size="14" fill="white" text-anchor="middle" opacity="0.8">
-      ${issuerDesignation || 'Authorized Signatory'}
-    </text>
-  </g>
-  ` : ''}
+  <!-- Signatures -->
+  <text x="300" y="750" font-family="Georgia, serif" font-size="18" fill="white" text-anchor="middle" opacity="0.9">
+    ${issuerName || 'Dr. Sarah Johnson'}
+  </text>
+  <line x1="200" y1="760" x2="400" y2="760" stroke="#FFD700" stroke-width="2" opacity="0.7"/>
+  <text x="300" y="780" font-family="Georgia, serif" font-size="14" fill="white" text-anchor="middle" opacity="0.8">
+    ${issuerDesignation || 'Controller of Examinations'}
+  </text>
   
-  <!-- Decorative Corner Elements -->
-  <circle cx="70" cy="70" r="15" fill="rgba(255,215,0,0.2)"/>
-  <circle cx="830" cy="70" r="15" fill="rgba(255,215,0,0.2)"/>
-  <circle cx="70" cy="580" r="15" fill="rgba(255,215,0,0.2)"/>
-  <circle cx="830" cy="580" r="15" fill="rgba(255,215,0,0.2)"/>
+  <text x="900" y="750" font-family="Georgia, serif" font-size="18" fill="white" text-anchor="middle" opacity="0.9">
+    Prof. Michael Smith
+  </text>
+  <line x1="800" y1="760" x2="1000" y2="760" stroke="#FFD700" stroke-width="2" opacity="0.7"/>
+  <text x="900" y="780" font-family="Georgia, serif" font-size="14" fill="white" text-anchor="middle" opacity="0.8">
+    Vice-Chancellor
+  </text>
   
-  <!-- Academic Seal (decorative) -->
-  <circle cx="800" cy="450" r="40" fill="none" stroke="#FFD700" stroke-width="2" opacity="0.5"/>
-  <circle cx="800" cy="450" r="35" fill="none" stroke="#FFD700" stroke-width="1" opacity="0.3"/>
-  <text x="800" y="455" font-family="Georgia, serif" font-size="12" fill="#FFD700" text-anchor="middle" font-weight="bold">VERIFIED</text>
+  <!-- Footer -->
+  <text x="600" y="810" font-family="Georgia, serif" font-size="12" fill="white" text-anchor="middle" opacity="0.7">
+    Certificate No: DEG-${graduationYear}-${Date.now().toString().slice(-6)} | Verified on Ethereum Blockchain
+  </text>
 </svg>
   `.trim();
 
@@ -279,6 +300,7 @@ export function generateDegreeCertificateSVG(data: DegreeCertificateData): strin
 
 /**
  * Generate degree certificate image as PNG Buffer
+ * Uses the SAME method as event certificates (SVG + Sharp)
  */
 export async function generateDegreeCertificatePNG(data: DegreeCertificateData): Promise<Buffer> {
   try {
@@ -286,9 +308,9 @@ export async function generateDegreeCertificatePNG(data: DegreeCertificateData):
     const svg = generateDegreeCertificateSVG(data);
     const svgBuffer = Buffer.from(svg, 'utf-8');
     
-    // Convert SVG to PNG with high quality
+    // Convert SVG to PNG with high quality (same as event certificates)
     const pngBuffer = await sharp(svgBuffer)
-      .resize(1350, 975) // Higher resolution for degree certificates
+      .resize(1800, 1275) // Higher resolution for degree certificates
       .png({
         quality: 95,
         compressionLevel: 6,
