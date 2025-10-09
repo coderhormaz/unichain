@@ -12,7 +12,17 @@ const DEGREE_CONTRACT_ABI = [
   'function getDegreeCertificate(uint256 tokenId) public view returns (string memory studentName, string memory degreeProgram, string memory specialization, uint256 graduationYear, string memory gpa, string memory issueDate, uint256 timestamp)',
 ];
 
+// Simple in-memory cache with 5-minute expiry
+let cachedData: any = null;
+let cacheTime = 0;
+const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
+
 export async function GET() {
+  // Return cached data if available and fresh
+  if (cachedData && Date.now() - cacheTime < CACHE_DURATION) {
+    console.log('📦 Returning cached degree NFT data');
+    return NextResponse.json(cachedData);
+  }
   try {
     const provider = new ethers.JsonRpcProvider(RPC_URL);
     const contract = new ethers.Contract(DEGREE_CONTRACT_ADDRESS, DEGREE_CONTRACT_ABI, provider);
@@ -23,85 +33,103 @@ export async function GET() {
 
     console.log(`🎓 Loading ${totalSupplyNum} Degree NFTs...`);
 
-    const nfts = [];
-
-    // Load all degree NFTs
+    // Load all NFTs in parallel for much faster loading
+    const nftPromises = [];
+    
     for (let tokenId = 1; tokenId <= totalSupplyNum; tokenId++) {
-      try {
-        // Get on-chain data
-        const owner = await contract.ownerOf(tokenId);
-        const metadataURI = await contract.tokenURI(tokenId);
-        
-        // Get degree certificate details from blockchain
-        let onChainData = null;
-        try {
-          const degreeData = await contract.getDegreeCertificate(tokenId);
-          onChainData = {
-            studentName: degreeData[0],
-            degreeProgram: degreeData[1],
-            specialization: degreeData[2],
-            graduationYear: Number(degreeData[3]),
-            gpa: degreeData[4],
-            issueDate: degreeData[5],
-            timestamp: Number(degreeData[6]),
-          };
-        } catch (error) {
-          console.error(`Error fetching on-chain data for token ${tokenId}:`, error);
-        }
-
-        // Fetch metadata from IPFS
-        let metadata = null;
-        if (metadataURI) {
+      nftPromises.push(
+        (async () => {
           try {
-            let gatewayUrl = metadataURI;
-            
-            // Convert IPFS URI to HTTP gateway URL
-            if (metadataURI.startsWith('ipfs://')) {
-              const ipfsHash = metadataURI.replace('ipfs://', '');
-              gatewayUrl = `https://gateway.lighthouse.storage/ipfs/${ipfsHash}`;
+            // Get on-chain data in parallel
+            const [owner, metadataURI, degreeData] = await Promise.all([
+              contract.ownerOf(tokenId),
+              contract.tokenURI(tokenId),
+              contract.getDegreeCertificate(tokenId).catch(() => null)
+            ]);
+
+            // Parse on-chain data if available
+            let onChainData = null;
+            if (degreeData) {
+              onChainData = {
+                studentName: degreeData[0],
+                degreeProgram: degreeData[1],
+                specialization: degreeData[2],
+                graduationYear: Number(degreeData[3]),
+                gpa: degreeData[4],
+                issueDate: degreeData[5],
+                timestamp: Number(degreeData[6]),
+              };
             }
-            
-            const metadataResponse = await fetch(gatewayUrl);
-            if (metadataResponse.ok) {
-              metadata = await metadataResponse.json();
-              
-              // Convert IPFS image URI to HTTP gateway URL if needed
-              if (metadata.image && metadata.image.startsWith('ipfs://')) {
-                const imageHash = metadata.image.replace('ipfs://', '');
-                metadata.image = `https://gateway.lighthouse.storage/ipfs/${imageHash}`;
+
+            // Fetch metadata from IPFS (non-blocking)
+            let metadata = null;
+            if (metadataURI) {
+              try {
+                let gatewayUrl = metadataURI;
+                
+                // Convert IPFS URI to HTTP gateway URL
+                if (metadataURI.startsWith('ipfs://')) {
+                  const ipfsHash = metadataURI.replace('ipfs://', '');
+                  gatewayUrl = `https://gateway.lighthouse.storage/ipfs/${ipfsHash}`;
+                }
+                
+                const metadataResponse = await fetch(gatewayUrl, {
+                  signal: AbortSignal.timeout(5000) // 5 second timeout per metadata fetch
+                });
+                
+                if (metadataResponse.ok) {
+                  metadata = await metadataResponse.json();
+                  
+                  // Convert IPFS image URI to HTTP gateway URL if needed
+                  if (metadata.image && metadata.image.startsWith('ipfs://')) {
+                    const imageHash = metadata.image.replace('ipfs://', '');
+                    metadata.image = `https://gateway.lighthouse.storage/ipfs/${imageHash}`;
+                  }
+                }
+              } catch (metadataError) {
+                // Silently fail metadata fetch to not block loading
               }
             }
-          } catch (metadataError) {
-            console.error(`Error fetching metadata for token ${tokenId}:`, metadataError);
+
+            console.log(`✅ Loaded degree NFT #${tokenId}: ${onChainData?.studentName || 'Unknown'}`);
+
+            return {
+              tokenId,
+              owner,
+              metadataURI,
+              onChainData,
+              metadata,
+            };
+
+          } catch (error) {
+            console.error(`❌ Error loading token ${tokenId}:`, error);
+            return null;
           }
-        }
-
-        nfts.push({
-          tokenId,
-          owner,
-          metadataURI,
-          onChainData,
-          metadata,
-        });
-
-        console.log(`✅ Loaded degree NFT #${tokenId}: ${onChainData?.studentName || 'Unknown'}`);
-
-      } catch (error) {
-        console.error(`❌ Error loading token ${tokenId}:`, error);
-      }
+        })()
+      );
     }
+
+    // Wait for all NFTs to load in parallel
+    const nftResults = await Promise.all(nftPromises);
+    const nfts = nftResults.filter(nft => nft !== null);
 
     // Sort by token ID descending (newest first)
     nfts.sort((a, b) => b.tokenId - a.tokenId);
 
     console.log(`📊 Successfully loaded ${nfts.length} degree NFTs`);
 
-    return NextResponse.json({
+    const responseData = {
       success: true,
       nfts,
       totalSupply: totalSupplyNum,
       contract: DEGREE_CONTRACT_ADDRESS,
-    });
+    };
+
+    // Cache the response
+    cachedData = responseData;
+    cacheTime = Date.now();
+
+    return NextResponse.json(responseData);
 
   } catch (error: any) {
     console.error('❌ Error loading degree NFTs:', error);

@@ -210,6 +210,7 @@ export default function DegreeNFTViewerPage() {
                         src={selectedNFT.metadata.image}
                         alt={selectedNFT.metadata.name || 'Degree Certificate'}
                         className="w-full h-auto rounded-lg shadow-lg"
+                        loading="lazy"
                         onError={(e) => {
                           const target = e.target as HTMLImageElement;
                           target.src = '/placeholder-certificate.svg';
