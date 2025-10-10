@@ -2,13 +2,13 @@
 import { ethers } from 'ethers';
 
 const CONTRACT_ABI = [
-  "function mintCertificate(address recipient, string studentName, string eventName, string issueDate, string metadataURI) public returns (uint256)",
-  "function batchMintCertificates(address[] recipients, string[] studentNames, string[] eventNames, string[] issueDates, string[] metadataURIs) public returns (uint256[])",
-  "function getCertificateDetails(uint256 tokenId) public view returns (string studentName, string eventName, string issueDate, uint256 timestamp, bool isValid)",
+  "function mintCertificate(address recipient, string studentName, string eventName, string achievement, string tokenURI, string ipfsHash) public returns (uint256)",
+  "function batchMintCertificates(address[] recipients, string[] studentNames, string[] eventNames, string[] achievements, string[] tokenURIs, string[] ipfsHashes) public returns (uint256[])",
+  "function getCertificateDetails(uint256 tokenId) public view returns (string studentName, string eventName, string achievement, uint256 issueDate, address recipient, string ipfsHash)",
   "function verifyCertificate(uint256 tokenId) public view returns (bool)",
   "function getStudentCertificates(address student) public view returns (uint256[])",
   "function totalSupply() public view returns (uint256)",
-  "event CertificateMinted(uint256 indexed tokenId, address indexed recipient, string studentName, string eventName, string tokenURI)"
+  "event CertificateMinted(uint256 indexed tokenId, address indexed recipient, string studentName, string eventName, string ipfsHash)"
 ];
 
 export interface CertificateData {
@@ -142,16 +142,29 @@ export async function mintCertificate(data: CertificateData): Promise<MintResult
     // Generate and upload metadata
     const metadata = generateCertificateMetadata(data);
     const metadataURI = await uploadMetadata(metadata);
+    
+    // Extract IPFS hash from metadata URI (format: ipfs://QmHash or https://gateway.../ipfs/QmHash)
+    let ipfsHash = '';
+    if (typeof metadataURI === 'string') {
+      if (metadataURI.startsWith('ipfs://')) {
+        ipfsHash = metadataURI.replace('ipfs://', '');
+      } else if (metadataURI.includes('/ipfs/')) {
+        ipfsHash = metadataURI.split('/ipfs/')[1];
+      } else {
+        ipfsHash = metadataURI;
+      }
+    }
 
     console.log(`Minting certificate for ${data.studentName} to ${recipientAddress}...`);
 
-    // Mint the certificate
+    // Mint the certificate with all required parameters
     const tx = await contract.mintCertificate(
       recipientAddress,
       data.studentName,
       data.eventName,
-      data.issueDate,
-      metadataURI
+      data.description || `Certificate of ${data.eventName}`, // achievement
+      metadataURI,
+      ipfsHash
     );
 
     console.log(`Transaction sent: ${tx.hash}`);
@@ -200,8 +213,9 @@ export async function batchMintCertificates(certificates: CertificateData[]): Pr
     const recipients: string[] = [];
     const studentNames: string[] = [];
     const eventNames: string[] = [];
-    const issueDates: string[] = [];
-    const metadataURIs: string[] = [];
+    const achievements: string[] = [];
+    const tokenURIs: string[] = [];
+    const ipfsHashes: string[] = [];
     const walletInfo: Array<{ address: string; privateKey?: string; studentName: string }> = [];
 
     for (const cert of certificates) {
@@ -224,12 +238,25 @@ export async function batchMintCertificates(certificates: CertificateData[]): Pr
       // Generate metadata
       const metadata = generateCertificateMetadata(cert);
       const metadataURI = await uploadMetadata(metadata);
+      
+      // Extract IPFS hash from metadata URI
+      let ipfsHash = '';
+      if (typeof metadataURI === 'string') {
+        if (metadataURI.startsWith('ipfs://')) {
+          ipfsHash = metadataURI.replace('ipfs://', '');
+        } else if (metadataURI.includes('/ipfs/')) {
+          ipfsHash = metadataURI.split('/ipfs/')[1];
+        } else {
+          ipfsHash = metadataURI;
+        }
+      }
 
       recipients.push(recipientAddress);
       studentNames.push(cert.studentName);
       eventNames.push(cert.eventName);
-      issueDates.push(cert.issueDate);
-      metadataURIs.push(metadataURI);
+      achievements.push(cert.description || `Certificate of ${cert.eventName}`);
+      tokenURIs.push(metadataURI);
+      ipfsHashes.push(ipfsHash);
     }
 
     console.log(`Batch minting ${certificates.length} certificates...`);
@@ -239,8 +266,9 @@ export async function batchMintCertificates(certificates: CertificateData[]): Pr
       recipients,
       studentNames,
       eventNames,
-      issueDates,
-      metadataURIs
+      achievements,
+      tokenURIs,
+      ipfsHashes
     );
 
     console.log(`Batch mint transaction sent: ${tx.hash}`);

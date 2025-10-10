@@ -2,7 +2,9 @@
 import { NextResponse } from 'next/server';
 import { ethers } from 'ethers';
 
-const DEGREE_CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_DEGREE_CONTRACT_ADDRESS || '0xa14c87B3afcE76D5D6dB9e5c51650bA722E3957b';
+const DEGREE_CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_DEGREE_COLLECTION_ADDRESS || 
+                                process.env.NEXT_PUBLIC_DEGREE_CONTRACT_ADDRESS ||
+                                '0x5adec22Cf887974C96CA5faF93428657c0496C30';
 const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
 
 const DEGREE_CONTRACT_ABI = [
@@ -58,6 +60,9 @@ export async function GET() {
                 gpa: degreeData[4],
                 issueDate: degreeData[5],
                 timestamp: Number(degreeData[6]),
+                pdfUrl: null, // Will be extracted from metadata
+                recipient: owner,
+                mintTimestamp: degreeData[6].toString(),
               };
             }
 
@@ -84,6 +89,23 @@ export async function GET() {
                   if (metadata.image && metadata.image.startsWith('ipfs://')) {
                     const imageHash = metadata.image.replace('ipfs://', '');
                     metadata.image = `https://gateway.lighthouse.storage/ipfs/${imageHash}`;
+                  }
+                  
+                  // Extract PDF URL from metadata and add to onChainData
+                  if (onChainData) {
+                    // Check multiple possible locations for PDF URL
+                    let pdfUrl = metadata.properties?.pdfUrl || 
+                                 metadata.image || 
+                                 metadata.animation_url;
+                    
+                    // Convert IPFS URLs if needed
+                    if (pdfUrl && pdfUrl.startsWith('ipfs://')) {
+                      const ipfsHash = pdfUrl.replace('ipfs://', '');
+                      pdfUrl = `https://gateway.lighthouse.storage/ipfs/${ipfsHash}`;
+                    }
+                    
+                    onChainData.pdfUrl = pdfUrl;
+                    console.log(`Token ${tokenId} PDF URL:`, pdfUrl);
                   }
                 }
               } catch (metadataError) {

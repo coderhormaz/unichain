@@ -185,38 +185,105 @@ export default function PublicScanPage() {
       console.log('📸 Frame captured, scanning for QR code...')
       setMessage('🔍 Analyzing image for QR code...')
       
-      // Try scanning with QR Scanner
+      // Try multiple scanning methods for better compatibility
+      let qrCodeFound = false;
+      let qrData = '';
+      
+      // Method 1: Direct canvas scan
       try {
         const result = await QrScanner.scanImage(canvas, {
-          returnDetailedScanResult: true
+          returnDetailedScanResult: true,
+          alsoTryWithoutScanRegion: true
         })
         
-        console.log('✅ QR Code found!', result.data)
-        setMessage('✅ QR Code detected! Verifying...')
-        handleScanResult(result.data)
+        console.log('✅ QR Code found with direct scan!', result.data)
+        qrCodeFound = true;
+        qrData = result.data;
       } catch (scanError: any) {
-        console.error('QR scan failed:', scanError)
-        
-        // Try converting canvas to blob and scanning that (mobile fallback)
-        console.log('Trying mobile-friendly method...')
-        setMessage('🔄 Trying alternative scan method...')
-        
-        const blob = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob((b) => {
-            if (b) resolve(b)
-            else reject(new Error('Failed to create blob'))
-          }, 'image/png')
-        })
-        
-        const file = new File([blob], 'qr-capture.png', { type: 'image/png' })
-        
-        const result2 = await QrScanner.scanImage(file, {
-          returnDetailedScanResult: true
-        })
-        
-        console.log('✅ QR Code found with fallback method!', result2.data)
+        console.log('Direct canvas scan failed:', scanError.message)
+      }
+      
+      // Method 2: Try with ImageData
+      if (!qrCodeFound) {
+        try {
+          console.log('Trying ImageData scan...')
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+          const result = await QrScanner.scanImage(imageData, {
+            returnDetailedScanResult: true
+          })
+          console.log('✅ QR Code found with ImageData!', result.data)
+          qrCodeFound = true;
+          qrData = result.data;
+        } catch (e: any) {
+          console.log('ImageData scan failed:', e.message)
+        }
+      }
+      
+      // Method 3: Try converting to blob (mobile fallback)
+      if (!qrCodeFound) {
+        try {
+          console.log('Trying blob/file scan...')
+          const blob = await new Promise<Blob>((resolve, reject) => {
+            canvas.toBlob((b) => {
+              if (b) resolve(b)
+              else reject(new Error('Failed to create blob'))
+            }, 'image/png', 1.0)
+          })
+          
+          const file = new File([blob], 'qr-capture.png', { type: 'image/png' })
+          const result = await QrScanner.scanImage(file, {
+            returnDetailedScanResult: true
+          })
+          
+          console.log('✅ QR Code found with blob!', result.data)
+          qrCodeFound = true;
+          qrData = result.data;
+        } catch (e: any) {
+          console.log('Blob scan failed:', e.message)
+        }
+      }
+      
+      // Method 4: Try with enhanced image (increase contrast/brightness)
+      if (!qrCodeFound) {
+        try {
+          console.log('Trying enhanced image scan...')
+          const enhancedCanvas = document.createElement('canvas')
+          enhancedCanvas.width = canvas.width
+          enhancedCanvas.height = canvas.height
+          const enhancedCtx = enhancedCanvas.getContext('2d')
+          
+          if (enhancedCtx) {
+            enhancedCtx.filter = 'contrast(1.5) brightness(1.2)'
+            enhancedCtx.drawImage(canvas, 0, 0)
+            
+            const result = await QrScanner.scanImage(enhancedCanvas, {
+              returnDetailedScanResult: true
+            })
+            
+            console.log('✅ QR Code found with enhanced image!', result.data)
+            qrCodeFound = true;
+            qrData = result.data;
+          }
+        } catch (e: any) {
+          console.log('Enhanced scan failed:', e.message)
+        }
+      }
+      
+      if (qrCodeFound && qrData) {
         setMessage('✅ QR Code detected! Verifying...')
-        handleScanResult(result2.data)
+        handleScanResult(qrData)
+      } else {
+        // Save failed scan image for debugging
+        try {
+          const debugUrl = canvas.toDataURL('image/png')
+          console.log('❌ Failed scan image (base64):', debugUrl.substring(0, 100) + '...')
+          console.log('📊 Image size:', canvas.width, 'x', canvas.height)
+          console.log('💡 Tip: Check if QR code is visible in camera preview')
+        } catch (e) {
+          console.log('Could not save debug image')
+        }
+        
+        throw new Error('No QR code found after trying all methods')
       }
       
     } catch (error: any) {
@@ -227,15 +294,15 @@ export default function PublicScanPage() {
         stack: error.stack
       })
       
-      setMessage('❌ No QR code detected. Please:\n• Position QR code clearly in view\n• Ensure good lighting\n• Hold device steady\n• Try again')
+      setMessage('❌ No QR code detected.\n\n📋 Quick Troubleshooting:\n\n1️⃣ Check if QR code is VISIBLE in camera preview\n2️⃣ Ensure QR code is NOT too small/far\n3️⃣ Good lighting (not too bright/dark)\n4️⃣ Hold steady for 1-2 seconds\n5️⃣ QR should fill 30-50% of screen\n6️⃣ No glare or reflections\n\n💡 Still not working?\n→ Click "Enter Session ID Manually" button below\n→ Or ask admin for Session ID directly')
       setScanStatus('error')
       setLoading(false)
       
-      // Don't reset processing flag here - let user try again
+      // Reset after showing error
       setTimeout(() => {
-        setMessage('📷 Camera ready! Position QR code and click Capture again')
+        setMessage('📷 Ready to try again')
         setScanStatus('idle')
-      }, 3000)
+      }, 6000)
     }
   }
 
@@ -749,17 +816,36 @@ export default function PublicScanPage() {
                     <span>{loading ? '📸 Capturing...' : '📸 Capture & Verify QR Code'}</span>
                   </button>
 
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-                    <p className="font-semibold">📋 Instructions:</p>
-                    <ol className="list-decimal list-inside space-y-1 mt-2">
-                      <li>Position the QR code clearly in the camera view</li>
-                      <li>Make sure the entire QR code is visible</li>
-                      <li>Click the green "Capture & Verify" button</li>
-                      <li>Wait for verification {isMobile && '(may take 5-10 seconds on mobile)'}</li>
-                      {isMobile && <li className="font-bold text-orange-700">Mobile: Keep screen on until success message appears!</li>}
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
+                    <p className="font-bold text-base mb-2">📋 How to Scan:</p>
+                    <ol className="list-decimal list-inside space-y-1.5">
+                      <li><strong>Get QR Code</strong> from admin/organizer (shown on projection/screen)</li>
+                      <li><strong>Position QR code</strong> clearly within the dashed square above</li>
+                      <li><strong>Make sure</strong> entire QR code is visible and well-lit</li>
+                      <li><strong>Click</strong> the green "Capture & Verify" button</li>
+                      <li><strong>Wait</strong> for verification {isMobile && '(may take 5-10 seconds on mobile)'}</li>
+                      {isMobile && <li className="font-bold text-orange-700">⚠️ Mobile: Keep screen on until success!</li>}
                     </ol>
+                    <div className="mt-3 pt-3 border-t border-blue-300">
+                      <p className="font-semibold text-purple-700">💡 QR Code Not Working?</p>
+                      <p className="mt-1">Click "Enter Session ID Manually" below and ask the admin/organizer for the Session ID number.</p>
+                    </div>
                   </div>
 
+                  {/* Manual Entry Button - Prominent Alternative */}
+                  <button
+                    onClick={() => {
+                      stopScanning()
+                      setShowManualEntry(true)
+                    }}
+                    className="w-full bg-purple-600 hover:bg-purple-700 text-white px-8 py-3 rounded-lg transition-colors text-lg font-semibold border-2 border-purple-400 shadow-lg flex items-center justify-center space-x-2"
+                  >
+                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    </svg>
+                    <span>✍️ Enter Session ID Manually Instead</span>
+                  </button>
+                
                   {/* Stop Button */}
                   <button
                     onClick={stopScanning}

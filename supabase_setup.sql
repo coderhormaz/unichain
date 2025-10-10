@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS degree_students (
     graduation_year INTEGER DEFAULT EXTRACT(YEAR FROM CURRENT_DATE),
     gpa DECIMAL(3,2) DEFAULT 8.50,
     uploaded_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- Create indexes for the degree_students table

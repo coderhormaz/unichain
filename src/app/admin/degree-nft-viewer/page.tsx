@@ -14,12 +14,20 @@ interface DegreeNFTData {
     gpa: string;
     issueDate: string;
     timestamp: number;
+    pdfUrl?: string;
+    recipient: string;
+    mintTimestamp: string;
   };
   metadata?: {
     name: string;
     description: string;
     image: string;
-    attributes: Array<{ trait_type: string; value: string; display_type?: string }>;
+    animation_url?: string;
+    attributes: Array<{ trait_type: string; value: string | number; display_type?: string }>;
+    properties?: {
+      pdfUrl?: string;
+      files?: Array<{ uri: string; type: string; name?: string }>;
+    };
   };
 }
 
@@ -28,6 +36,8 @@ export default function DegreeNFTViewerPage() {
   const [loading, setLoading] = useState(true);
   const [selectedToken, setSelectedToken] = useState<number | null>(null);
   const [filter, setFilter] = useState<string>('all');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [pdfLoading, setPdfLoading] = useState(false);
 
   useEffect(() => {
     loadDegreeNFTs();
@@ -40,8 +50,13 @@ export default function DegreeNFTViewerPage() {
       const response = await fetch('/api/blockchain/view-degree-nfts');
       const data = await response.json();
       
+      console.log('Degree NFT API Response:', data);
+      
       if (data.success) {
+        console.log('Degree NFTs loaded:', data.nfts);
         setNfts(data.nfts);
+      } else {
+        console.error('Failed to load degree NFTs:', data);
       }
     } catch (error) {
       console.error('Error loading degree NFTs:', error);
@@ -52,12 +67,23 @@ export default function DegreeNFTViewerPage() {
 
   const selectedNFT = nfts.find(nft => nft.tokenId === selectedToken);
 
-  const filteredNFTs = filter === 'all' 
-    ? nfts 
-    : nfts.filter(nft => {
-        const year = nft.onChainData?.graduationYear || nft.metadata?.attributes.find(a => a.trait_type === 'Graduation Year')?.value;
-        return year?.toString() === filter;
-      });
+  // Filter and search
+  const filteredNFTs = nfts.filter(nft => {
+    // Year filter
+    const yearMatch = filter === 'all' || 
+      nft.onChainData?.graduationYear?.toString() === filter ||
+      nft.metadata?.attributes.find(a => a.trait_type === 'Graduation Year')?.value === filter;
+
+    // Search filter
+    const searchLower = searchTerm.toLowerCase();
+    const searchMatch = !searchTerm ||
+      nft.onChainData?.studentName?.toLowerCase().includes(searchLower) ||
+      nft.onChainData?.degreeProgram?.toLowerCase().includes(searchLower) ||
+      nft.onChainData?.specialization?.toLowerCase().includes(searchLower) ||
+      nft.metadata?.name?.toLowerCase().includes(searchLower);
+
+    return yearMatch && searchMatch;
+  });
 
   const graduationYears = Array.from(
     new Set(
@@ -108,6 +134,17 @@ export default function DegreeNFTViewerPage() {
                   </h2>
                 </div>
 
+                {/* Search Input */}
+                <div className="mb-4">
+                  <input
+                    type="text"
+                    placeholder="🔍 Search by student name, program..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
                 {/* Filter by Graduation Year */}
                 {graduationYears.length > 0 && (
                   <div className="mb-4">
@@ -130,38 +167,48 @@ export default function DegreeNFTViewerPage() {
                   {filteredNFTs.map((nft) => (
                     <button
                       key={nft.tokenId}
-                      onClick={() => setSelectedToken(nft.tokenId)}
+                      onClick={() => {
+                        setSelectedToken(nft.tokenId);
+                        setPdfLoading(true);
+                      }}
                       className={`w-full text-left p-4 rounded-lg transition-all ${
                         selectedToken === nft.tokenId
                           ? 'bg-blue-100 border-2 border-blue-500'
                           : 'bg-gray-50 hover:bg-gray-100 border-2 border-transparent'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-semibold text-gray-800">
-                          Token #{nft.tokenId}
-                        </span>
-                        <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">
-                          {nft.onChainData?.graduationYear || 'N/A'}
-                        </span>
-                      </div>
                       {nft.onChainData && (
                         <>
-                          <div className="text-sm font-medium text-gray-700">
+                          <div className="text-lg font-bold text-gray-800 mb-1">
                             {nft.onChainData.studentName}
                           </div>
-                          <div className="text-xs text-gray-600 mt-1">
+                          <div className="text-sm text-gray-600">
                             {nft.onChainData.degreeProgram}
                           </div>
-                          <div className="text-xs text-blue-600 mt-1">
-                            CGPA: {nft.onChainData.gpa}
+                          {nft.onChainData.specialization && (
+                            <div className="text-xs text-gray-500 mt-1">
+                              {nft.onChainData.specialization}
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between mt-2">
+                            <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">
+                              {nft.onChainData.graduationYear}
+                            </span>
+                            <span className="text-xs text-blue-600 font-medium">
+                              CGPA: {nft.onChainData.gpa}
+                            </span>
                           </div>
                         </>
                       )}
                       {!nft.onChainData && nft.metadata && (
-                        <div className="text-sm text-gray-600 mt-1">
-                          {nft.metadata.name}
-                        </div>
+                        <>
+                          <div className="text-lg font-bold text-gray-800 mb-1">
+                            {nft.metadata.name}
+                          </div>
+                          <div className="text-sm text-gray-500">
+                            Token #{nft.tokenId}
+                          </div>
+                        </>
                       )}
                     </button>
                   ))}
@@ -203,39 +250,81 @@ export default function DegreeNFTViewerPage() {
                     )}
                   </div>
 
-                  {/* Certificate Image */}
-                  {selectedNFT.metadata?.image && (
-                    <div className="mb-6 bg-gray-50 rounded-lg p-4">
-                      <img
-                        src={selectedNFT.metadata.image}
-                        alt={selectedNFT.metadata.name || 'Degree Certificate'}
-                        className="w-full h-auto rounded-lg shadow-lg"
-                        loading="lazy"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement;
-                          target.src = '/placeholder-certificate.svg';
-                        }}
-                      />
-                      <div className="mt-4 flex gap-2">
-                        <a
-                          href={selectedNFT.metadata.image}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-center"
-                        >
-                          📥 View Full Image
-                        </a>
-                        <a
-                          href={`https://sepolia.etherscan.io/nft/${process.env.NEXT_PUBLIC_DEGREE_CONTRACT_ADDRESS || '0xa14c87B3afcE76D5D6dB9e5c51650bA722E3957b'}/${selectedNFT.tokenId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 transition-colors text-center"
-                        >
-                          🔗 View on Etherscan
-                        </a>
+                  {/* Certificate PDF Viewer */}
+                  {(() => {
+                    const pdfUrl = selectedNFT.onChainData?.pdfUrl || 
+                                   selectedNFT.metadata?.properties?.pdfUrl || 
+                                   selectedNFT.metadata?.image ||
+                                   selectedNFT.metadata?.animation_url;
+                    
+                    console.log('Selected NFT:', selectedNFT);
+                    console.log('PDF URL found:', pdfUrl);
+                    console.log('onChainData:', selectedNFT.onChainData);
+                    console.log('metadata:', selectedNFT.metadata);
+                    
+                    if (!pdfUrl) {
+                      return (
+                        <div className="mb-6 bg-gray-50 rounded-lg p-8 text-center">
+                          <div className="text-red-500 mb-2">❌ No certificate preview available</div>
+                          <div className="text-xs text-gray-500">
+                            Debug: Check console for details
+                          </div>
+                        </div>
+                      );
+                    }
+                    
+                    return (
+                      <div className="mb-6">
+                        <div className="relative bg-gray-50 rounded-lg overflow-hidden">
+                          {/* Header with download button */}
+                          <div className="absolute top-2 right-2 z-20 flex gap-2">
+                            <a
+                              href={pdfUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs bg-white px-3 py-1 rounded hover:bg-gray-100 border"
+                            >
+                              🔗 Open
+                            </a>
+                            <a
+                              href={pdfUrl}
+                              download
+                              className="text-xs bg-white px-3 py-1 rounded hover:bg-gray-100 border"
+                            >
+                              ⬇️ Download
+                            </a>
+                          </div>
+                          
+                          {/* Loading overlay */}
+                          {pdfLoading && (
+                            <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center z-10">
+                              <div className="text-center">
+                                <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mx-auto mb-2"></div>
+                                <p className="text-gray-600">Loading certificate...</p>
+                              </div>
+                            </div>
+                          )}
+                          
+                          {/* Lightweight native PDF viewer - forces re-render on token change */}
+                          <iframe
+                            key={selectedNFT.tokenId}
+                            src={`${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0`}
+                            className="w-full h-[700px] border-0 bg-white"
+                            title={`Degree Certificate - Token ${selectedNFT.tokenId}`}
+                            loading="lazy"
+                            onLoad={() => setPdfLoading(false)}
+                          />
+                        </div>
+                        {selectedNFT.metadataURI && (
+                          <div className="text-xs text-gray-500 bg-white p-2 rounded font-mono break-all mt-2">
+                            📎 IPFS: <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                              {pdfUrl.includes('ipfs/') ? pdfUrl.split('ipfs/')[1]?.substring(0, 46) : 'View on IPFS'}
+                            </a>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* On-Chain Data */}
                   {selectedNFT.onChainData && (
@@ -277,7 +366,16 @@ export default function DegreeNFTViewerPage() {
                         <div>
                           <div className="text-sm text-gray-600 mb-1">Issue Date</div>
                           <div className="font-semibold text-gray-800">
-                            {new Date(selectedNFT.onChainData.issueDate).toLocaleDateString()}
+                            {selectedNFT.onChainData.issueDate ? 
+                              new Date(selectedNFT.onChainData.issueDate).toLocaleDateString() :
+                              new Date(selectedNFT.onChainData.timestamp * 1000).toLocaleDateString()
+                            }
+                          </div>
+                        </div>
+                        <div className="col-span-2">
+                          <div className="text-sm text-gray-600 mb-1">Recipient</div>
+                          <div className="font-mono text-xs text-gray-800 break-all">
+                            {selectedNFT.onChainData.recipient}
                           </div>
                         </div>
                       </div>
@@ -307,6 +405,42 @@ export default function DegreeNFTViewerPage() {
                       </div>
                     </div>
                   )}
+
+                  {/* Action Buttons */}
+                  <div className="mb-6 flex gap-3">
+                    {(() => {
+                      const pdfUrl = selectedNFT.onChainData?.pdfUrl || 
+                                     selectedNFT.metadata?.properties?.pdfUrl || 
+                                     selectedNFT.metadata?.image;
+                      return pdfUrl ? (
+                        <>
+                          <a
+                            href={pdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-center font-medium"
+                          >
+                            📄 Open PDF
+                          </a>
+                          <a
+                            href={pdfUrl}
+                            download={`Degree_Certificate_${selectedNFT.onChainData?.studentName || selectedNFT.tokenId}.pdf`}
+                            className="flex-1 px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-center font-medium"
+                          >
+                            ⬇️ Download
+                          </a>
+                        </>
+                      ) : null;
+                    })()}
+                    <a
+                      href={`https://sepolia.etherscan.io/nft/${process.env.NEXT_PUBLIC_DEGREE_COLLECTION_ADDRESS || '0x5adec22Cf887974C96CA5faF93428657c0496C30'}/${selectedNFT.tokenId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 px-6 py-3 bg-gray-800 text-white rounded-lg hover:bg-gray-900 transition-colors text-center font-medium"
+                    >
+                      🔗 Etherscan
+                    </a>
+                  </div>
 
                   {/* Owner Info */}
                   <div className="pt-6 border-t border-gray-200">

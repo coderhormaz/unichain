@@ -1,14 +1,18 @@
-// API Route: View NFT Certificates with Metadata
+// API Route: View NFT Certificates with Metadata from Certificate Collection
 import { NextResponse } from 'next/server';
 import { ethers } from 'ethers';
 
-const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || '0xB88631B4ae2225b86C0F75D2e968d2018dB4b052';
+// Use the new Certificate Collection contract
+const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CERTIFICATE_COLLECTION_ADDRESS || '';
 const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
 
 const CONTRACT_ABI = [
   'function tokenURI(uint256 tokenId) public view returns (string)',
   'function totalSupply() public view returns (uint256)',
   'function ownerOf(uint256 tokenId) public view returns (address)',
+  'function getCertificate(uint256 tokenId) public view returns (tuple(string eventName, string participantName, string eventDate, string ipfsHash, string pdfUrl, address recipient, uint256 mintTimestamp))',
+  'function name() public view returns (string)',
+  'function symbol() public view returns (string)',
 ];
 
 export async function GET() {
@@ -24,11 +28,28 @@ export async function GET() {
 
     const nfts = [];
 
-    // Load all NFTs
+    // Load all NFTs from Certificate Collection
     for (let tokenId = 1; tokenId <= totalSupplyNum; tokenId++) {
       try {
         const owner = await contract.ownerOf(tokenId);
         const metadataURI = await contract.tokenURI(tokenId);
+        
+        // Get certificate details from contract
+        let certificateDetails = null;
+        try {
+          const cert = await contract.getCertificate(tokenId);
+          certificateDetails = {
+            eventName: cert.eventName,
+            participantName: cert.participantName,
+            eventDate: cert.eventDate,
+            ipfsHash: cert.ipfsHash,
+            pdfUrl: cert.pdfUrl,
+            recipient: cert.recipient,
+            mintTimestamp: cert.mintTimestamp.toString(),
+          };
+        } catch (certError) {
+          console.error(`Error fetching certificate details for token ${tokenId}:`, certError);
+        }
 
         // Fetch metadata from IPFS
         let metadata = null;
@@ -57,6 +78,7 @@ export async function GET() {
           owner,
           metadataURI,
           metadata,
+          certificate: certificateDetails, // Add certificate details
         });
 
       } catch (error) {

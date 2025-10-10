@@ -31,6 +31,8 @@ export default function CertificatePage() {
   const [eventName, setEventName] = useState<string>('')
   const [editMode, setEditMode] = useState(false)
   const [editingStudents, setEditingStudents] = useState<Student[]>([])
+  const [mintingToCollection, setMintingToCollection] = useState<number | null>(null)
+  const [recipientAddress, setRecipientAddress] = useState<string>('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
@@ -60,13 +62,14 @@ export default function CertificatePage() {
         return
       }
 
-      // Map database fields to component state
+      // Map database fields (event_name, certificate_type) to component state (eventName, certificateType)
       const mappedData = (data || []).map(s => ({
         ...s,
         eventName: s.event_name || '',
         certificateType: s.certificate_type || 'Event Participation'
       }))
       
+      console.log('Fetched students with event info:', mappedData)
       setStudents(mappedData)
     } catch (error) {
       console.error('Error fetching students:', error)
@@ -104,15 +107,18 @@ export default function CertificatePage() {
         return
       }
 
-      // Save to Supabase
+      // Save to Supabase with event info
       const studentsData = studentNames.map(name => ({
         name,
+        event_name: eventName || null,
+        certificate_type: eventType || 'Event Participation',
         uploaded_at: new Date().toISOString()
       }))
 
-      const { error } = await supabase
+      const { data: insertedData, error } = await supabase
         .from('certificate_students')
         .insert(studentsData)
+        .select()
 
       if (error) {
         setUploadStatus('error')
@@ -120,7 +126,14 @@ export default function CertificatePage() {
       } else {
         setUploadStatus('success')
         setUploadMessage(`Successfully uploaded ${studentNames.length} students!`)
-        fetchStudents() // Refresh the list
+        
+        // Map database fields to component state
+        const studentsWithEventInfo = (insertedData || []).map(s => ({
+          ...s,
+          eventName: s.event_name || '',
+          certificateType: s.certificate_type || 'Event Participation'
+        }))
+        setStudents(studentsWithEventInfo)
         
         // Show edit mode after successful upload
         setTimeout(() => {
@@ -161,12 +174,13 @@ export default function CertificatePage() {
   }
 
   const startEditMode = () => {
-    // Initialize with default values if not set
+    // Use existing student data with fallback to global state values only if not set
     const studentsWithDefaults = students.map(s => ({
       ...s,
       eventName: s.eventName || eventName || '',
       certificateType: s.certificateType || eventType || 'Event Participation'
     }))
+    console.log('Starting edit mode with students:', studentsWithDefaults)
     setEditingStudents(studentsWithDefaults)
     setEditMode(true)
   }
@@ -205,29 +219,54 @@ export default function CertificatePage() {
         return
       }
 
+      console.log('Saving students:', validStudents)
+
       // Delete all existing students
-      await supabase
+      const { error: deleteError } = await supabase
         .from('certificate_students')
         .delete()
         .gte('id', 0)
 
-      // Insert updated students with event name and certificate type
-      const { error } = await supabase
+      if (deleteError) {
+        console.error('Delete error:', deleteError)
+        throw new Error(`Failed to clear existing data: ${deleteError.message}`)
+      }
+
+      // Insert updated students with name, event_name, and certificate_type
+      const studentsToInsert = validStudents.map(s => ({ 
+        name: s.name.trim(),
+        event_name: s.eventName || null,
+        certificate_type: s.certificateType || 'Event Participation'
+      }))
+
+      console.log('Inserting students:', studentsToInsert)
+
+      const { data: insertedData, error: insertError } = await supabase
         .from('certificate_students')
-        .insert(validStudents.map(s => ({ 
-          name: s.name.trim(),
-          event_name: s.eventName?.trim() || '',
-          certificate_type: s.certificateType || 'Event Participation'
-        })))
+        .insert(studentsToInsert)
+        .select()
 
-      if (error) throw error
+      if (insertError) {
+        console.error('Insert error:', insertError)
+        throw new Error(`Failed to save students: ${insertError.message}`)
+      }
 
+      // Map database fields to component state
+      const mappedStudents = (insertedData || []).map(dbStudent => ({
+        ...dbStudent,
+        eventName: dbStudent.event_name || '',
+        certificateType: dbStudent.certificate_type || 'Event Participation'
+      }))
+
+      // Update the students state directly with mapped data (no need to fetch)
+      setStudents(mappedStudents)
       setUploadStatus('success')
       setUploadMessage(`Successfully updated ${validStudents.length} students!`)
       setEditMode(false)
-      fetchStudents()
     } catch (error) {
-      alert(`Error saving students: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error('Error saving students:', error)
+      const errorMessage = error instanceof Error ? error.message : JSON.stringify(error)
+      alert(`Error saving students: ${errorMessage}`)
     }
   }
 
@@ -454,6 +493,247 @@ export default function CertificatePage() {
     }
   }
 
+  const generateAndMintToCollection = async (student: Student) => {
+    if (!student.id || !student.name) {
+      alert('Invalid student data')
+      return
+    }
+
+    // Use hardcoded public address instead of prompting
+    const address = '0x0bd4c930cb9f5845930e270d1a50c58ce76055a1'
+
+    setMintingToCollection(student.id)
+    
+    try {
+      // Create the same professional PDF certificate
+      const pdf = new jsPDF({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: 'a4'
+      })
+
+      // [Same PDF generation code as generateCertificate]
+      // Professional cream/ivory background
+      pdf.setFillColor(252, 250, 245)
+      pdf.rect(0, 0, 297, 210, 'F')
+
+      // Elegant outer border - Gold/Bronze
+      pdf.setDrawColor(184, 134, 11)
+      pdf.setLineWidth(2)
+      pdf.rect(10, 10, 277, 190)
+      
+      // Inner decorative border
+      pdf.setDrawColor(218, 165, 32)
+      pdf.setLineWidth(0.5)
+      pdf.rect(15, 15, 267, 180)
+      
+      // Corner decorations
+      const drawCornerDecoration = (x: number, y: number) => {
+        pdf.setFillColor(184, 134, 11)
+        const size = 8
+        pdf.rect(x, y, size, size, 'F')
+        pdf.setFillColor(218, 165, 32)
+        pdf.rect(x + 2, y + 2, size - 4, size - 4, 'F')
+      }
+      
+      drawCornerDecoration(12, 12)
+      drawCornerDecoration(277, 12)
+      drawCornerDecoration(12, 190)
+      drawCornerDecoration(277, 190)
+
+      // Top decorative ribbon background
+      pdf.setFillColor(25, 55, 109)
+      pdf.rect(40, 25, 217, 22, 'F')
+      
+      // Gold accent lines on ribbon
+      pdf.setDrawColor(218, 165, 32)
+      pdf.setLineWidth(1)
+      pdf.line(40, 26, 257, 26)
+      pdf.line(40, 46, 257, 46)
+
+      // Certificate Title
+      const studentCertTypeForTitle = student.certificateType || eventType || 'Event Participation'
+      let certificateTitle = 'CERTIFICATE OF EXCELLENCE'
+      
+      if (studentCertTypeForTitle === 'Event Participation') {
+        certificateTitle = 'CERTIFICATE OF PARTICIPATION'
+      } else if (studentCertTypeForTitle === 'Achievement Award') {
+        certificateTitle = 'CERTIFICATE OF ACHIEVEMENT'
+      } else if (studentCertTypeForTitle === 'Workshop Completion') {
+        certificateTitle = 'CERTIFICATE OF COMPLETION'
+      }
+
+      pdf.setTextColor(255, 255, 255)
+      pdf.setFontSize(24)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text(certificateTitle, 148.5, 40, { align: 'center' })
+
+      // Decorative seals
+      pdf.setFillColor(184, 134, 11)
+      pdf.circle(30, 36, 6, 'F')
+      pdf.setFillColor(218, 165, 32)
+      pdf.circle(30, 36, 4, 'F')
+      pdf.setTextColor(25, 55, 109)
+      pdf.setFontSize(8)
+      pdf.setFont('helvetica', 'bold')
+      pdf.text('★', 30, 37.5, { align: 'center' })
+
+      pdf.setFillColor(184, 134, 11)
+      pdf.circle(267, 36, 6, 'F')
+      pdf.setFillColor(218, 165, 32)
+      pdf.circle(267, 36, 4, 'F')
+      pdf.setTextColor(25, 55, 109)
+      pdf.text('★', 267, 37.5, { align: 'center' })
+
+      // "This is to certify that" text
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(14)
+      pdf.setFont('times', 'italic')
+      pdf.text('This is to certify that', 148.5, 68, { align: 'center' })
+
+      // Student Name
+      const nameLength = student.name.length
+      if (nameLength > 20) {
+        pdf.setFontSize(28)
+      } else if (nameLength > 15) {
+        pdf.setFontSize(32)
+      } else {
+        pdf.setFontSize(36)
+      }
+      
+      pdf.setTextColor(25, 55, 109)
+      pdf.setFont('times', 'bold')
+      pdf.text(student.name, 148.5, 90, { align: 'center' })
+      
+      // Elegant underline for name
+      pdf.setDrawColor(184, 134, 11)
+      pdf.setLineWidth(0.8)
+      const nameWidth = pdf.getTextWidth(student.name)
+      pdf.line(148.5 - nameWidth/2 - 10, 93, 148.5 + nameWidth/2 + 10, 93)
+
+      // Event details
+      const studentEventName = student.eventName || eventName || 'This Event'
+      const studentCertType = student.certificateType || eventType || 'Event Participation'
+
+      let descriptionLine1 = ''
+      let achievementText = ''
+      
+      if (studentCertType === 'Event Participation') {
+        descriptionLine1 = 'has actively participated in and successfully completed'
+        achievementText = studentEventName
+      } else if (studentCertType === 'Achievement Award') {
+        descriptionLine1 = 'has demonstrated outstanding excellence and achievement in'
+        achievementText = studentEventName
+      } else if (studentCertType === 'Workshop Completion') {
+        descriptionLine1 = 'has successfully completed all requirements of'
+        achievementText = studentEventName
+      }
+
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(13)
+      pdf.setFont('times', 'normal')
+      pdf.text(descriptionLine1, 148.5, 108, { align: 'center' })
+
+      // Event name in decorative box
+      pdf.setFillColor(240, 240, 235)
+      pdf.setDrawColor(184, 134, 11)
+      pdf.setLineWidth(0.5)
+      pdf.roundedRect(60, 115, 177, 18, 2, 2, 'FD')
+      
+      pdf.setTextColor(25, 55, 109)
+      pdf.setFont('times', 'bold')
+      const eventNameLength = achievementText.length
+      if (eventNameLength > 40) {
+        pdf.setFontSize(14)
+      } else if (eventNameLength > 25) {
+        pdf.setFontSize(16)
+      } else {
+        pdf.setFontSize(18)
+      }
+      pdf.text(achievementText, 148.5, 127, { align: 'center' })
+
+      // Recognition text
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(11)
+      pdf.setFont('times', 'italic')
+      pdf.text('In recognition of dedication, commitment, and exemplary performance', 148.5, 145, { align: 'center' })
+
+      // Date section
+      const currentDate = new Date().toLocaleDateString('en-US', { 
+        year: 'numeric', 
+        month: 'long', 
+        day: 'numeric' 
+      })
+
+      pdf.setTextColor(60, 60, 60)
+      pdf.setFontSize(10)
+      pdf.setFont('times', 'normal')
+      pdf.text('Date of Issue', 70, 168, { align: 'center' })
+      pdf.setDrawColor(100, 100, 100)
+      pdf.setLineWidth(0.3)
+      pdf.line(45, 172, 95, 172)
+      pdf.setFont('times', 'bold')
+      pdf.setFontSize(11)
+      pdf.text(currentDate, 70, 178, { align: 'center' })
+
+      pdf.setFont('times', 'normal')
+      pdf.setFontSize(10)
+      pdf.text('Authorized Signatory', 227, 168, { align: 'center' })
+      pdf.line(202, 172, 252, 172)
+      pdf.setFont('times', 'bold')
+      pdf.setFontSize(11)
+      pdf.text('Director', 227, 178, { align: 'center' })
+      pdf.setFont('times', 'italic')
+      pdf.setFontSize(9)
+      pdf.text('Your Organization', 227, 183, { align: 'center' })
+
+      // Certificate ID
+      const certId = `CERT-${student.id || Math.floor(Math.random() * 100000)}`
+      pdf.setTextColor(120, 120, 120)
+      pdf.setFontSize(8)
+      pdf.setFont('helvetica', 'normal')
+      pdf.text(`Certificate ID: ${certId}`, 148.5, 195, { align: 'center' })
+
+      // Blockchain verification notice
+      pdf.setFontSize(7)
+      pdf.setTextColor(100, 100, 100)
+      pdf.text('This certificate is verified on Ethereum Blockchain', 148.5, 200, { align: 'center' })
+
+      // Get PDF as blob
+      const pdfBlob = pdf.output('blob')
+
+      // Upload to IPFS and mint as NFT
+      const formData = new FormData()
+      const fileName = `Certificate_${student.name.replace(/[^a-zA-Z0-9]/g, '_')}_${studentEventName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`
+      formData.append('pdfFile', pdfBlob, fileName)
+      formData.append('recipientAddress', address)
+      formData.append('eventName', studentEventName)
+      formData.append('participantName', student.name)
+      formData.append('eventDate', currentDate)
+
+      const response = await fetch('/api/mint-certificate-to-collection', {
+        method: 'POST',
+        body: formData,
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Upload failed')
+      }
+
+      alert(`✅ Certificate minted as NFT successfully!\n\nToken ID: ${result.data.tokenId}\nTransaction: ${result.data.transactionHash}\n\nView on explorer: ${process.env.NEXT_PUBLIC_BLOCK_EXPLORER_URL}/tx/${result.data.transactionHash}`)
+      
+      console.log('NFT minted successfully:', result)
+
+    } catch (error) {
+      console.error('Error minting certificate to collection:', error)
+      alert(`Error minting certificate: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    } finally {
+      setMintingToCollection(null)
+    }
+  }
+
   const generateAllCertificates = async () => {
     if (students.length === 0) {
       alert('No students found. Please upload student data first.')
@@ -512,9 +792,8 @@ export default function CertificatePage() {
       const { ethers } = await import('ethers');
       
       const certificatesToMint = students.map(student => {
-        // Generate a deterministic wallet address based on student name
-        // In production, you should use actual student wallet addresses
-        const randomWallet = ethers.Wallet.createRandom();
+        // Use hardcoded public address for all students
+        const recipientAddress = '0x0bd4c930cb9f5845930e270d1a50c58ce76055a1';
         
         // Use student's individual event name and certificate type if available
         const studentEventName = student.eventName || eventName || 'Event';
@@ -537,7 +816,7 @@ export default function CertificatePage() {
         
         return {
           studentName: student.name,
-          recipientAddress: randomWallet.address, // Use generated wallet address
+          recipientAddress: recipientAddress, // Use hardcoded public address
           eventName: studentEventName, // Use student's custom event name
           achievement: achievement,
           description: description,
@@ -981,25 +1260,46 @@ export default function CertificatePage() {
                             </div>
                           )}
                         </div>
-                        <button
-                          onClick={() => generateCertificate(student)}
-                          disabled={generatingCertificate === student.id}
-                          className="ml-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white px-3 py-1 rounded text-xs font-medium transition-colors flex items-center"
-                        >
-                          {generatingCertificate === student.id ? (
-                            <>
-                              <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-1"></div>
-                              <span>Generating...</span>
-                            </>
-                          ) : (
-                            <>
-                              <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                              </svg>
-                              Download
-                            </>
-                          )}
-                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => generateCertificate(student)}
+                            disabled={generatingCertificate === student.id || mintingToCollection === student.id}
+                            className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white px-3 py-1 rounded text-xs font-medium transition-colors flex items-center"
+                          >
+                            {generatingCertificate === student.id ? (
+                              <>
+                                <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-1"></div>
+                                <span>Generating...</span>
+                              </>
+                            ) : (
+                              <>
+                                <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                </svg>
+                                Download
+                              </>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => generateAndMintToCollection(student)}
+                            disabled={generatingCertificate === student.id || mintingToCollection === student.id}
+                            className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white px-3 py-1 rounded text-xs font-medium transition-colors flex items-center"
+                          >
+                            {mintingToCollection === student.id ? (
+                              <>
+                                <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-1"></div>
+                                <span>Minting...</span>
+                              </>
+                            ) : (
+                              <>
+                                <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                                </svg>
+                                Mint NFT
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
