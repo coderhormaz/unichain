@@ -203,23 +203,7 @@ export default function PublicScanPage() {
         console.log('Direct canvas scan failed:', scanError.message)
       }
       
-      // Method 2: Try with ImageData
-      if (!qrCodeFound) {
-        try {
-          console.log('Trying ImageData scan...')
-          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-          const result = await QrScanner.scanImage(imageData, {
-            returnDetailedScanResult: true
-          })
-          console.log('✅ QR Code found with ImageData!', result.data)
-          qrCodeFound = true;
-          qrData = result.data;
-        } catch (e: any) {
-          console.log('ImageData scan failed:', e.message)
-        }
-      }
-      
-      // Method 3: Try converting to blob (mobile fallback)
+      // Method 2: Try converting to blob (mobile fallback)
       if (!qrCodeFound) {
         try {
           console.log('Trying blob/file scan...')
@@ -243,7 +227,7 @@ export default function PublicScanPage() {
         }
       }
       
-      // Method 4: Try with enhanced image (increase contrast/brightness)
+      // Method 3: Try with enhanced image (increase contrast/brightness)
       if (!qrCodeFound) {
         try {
           console.log('Trying enhanced image scan...')
@@ -341,7 +325,11 @@ export default function PublicScanPage() {
       
       console.log('Checking validity - Now:', now, 'Valid until:', validUntil)
       
-      if (now > validUntil) {
+      // TEMPORARY: Allow expired QR codes for testing
+      const isExpired = now > validUntil
+      console.log('🧪 TESTING MODE: Session expired?', isExpired, '- Allowing anyway for testing')
+      
+      if (false) { // Temporarily disabled expiry check
         setIsScanning(false)
         setScanStatus('expired')
         setMessage('⏰ This QR code has expired. Please get a new one from your teacher.')
@@ -489,6 +477,14 @@ export default function PublicScanPage() {
       console.log('💾 Saving to database...')
 
       // Mark attendance in database
+      console.log('📤 Calling markAttendance with:', {
+        sessionId: session.sessionId,
+        student_id: studentInfo.id,
+        student_name: studentInfo.name,
+        student_email: studentInfo.email || undefined,
+        status
+      })
+      
       const { data: newRecord, error } = await markAttendance(session.sessionId, {
         student_id: studentInfo.id,
         student_name: studentInfo.name,
@@ -496,10 +492,13 @@ export default function PublicScanPage() {
         status
       })
 
+      console.log('📥 markAttendance response:', { data: newRecord, error })
+
       if (error) {
         console.error('❌ Database error:', error)
+        console.error('❌ Error details:', JSON.stringify(error, null, 2))
         setScanStatus('error')
-        setMessage('Failed to mark attendance: ' + error.message)
+        setMessage('Failed to mark attendance: ' + (error.message || JSON.stringify(error)))
         setLoading(false)
         isProcessingRef.current = false
         return
@@ -507,25 +506,36 @@ export default function PublicScanPage() {
 
       if (newRecord) {
         console.log('✅ SUCCESS! Attendance saved to database:', newRecord)
+        console.log('✅ Record ID:', newRecord.id)
+        console.log('✅ Student:', newRecord.student_name)
+        console.log('✅ Status:', newRecord.status)
+        
         setAttendanceRecords([newRecord, ...attendanceRecords])
         setScanStatus('success')
-        setMessage(`✅ Attendance marked as ${status.toUpperCase()}!\n${studentInfo.name} - ${session.title}\n\nAdmin can see this now!`)
+        setMessage(`✅ Attendance marked as ${status.toUpperCase()}!\n\n${studentInfo.name} - ${session.title}\n\nAdmin can see this now!`)
         
         // Reset processing flag
         isProcessingRef.current = false
         
         // Stop scanning after successful mark
         setTimeout(() => {
+          console.log('🔄 Resetting form and stopping scanner...')
           stopScanning()
           // Clear form for next student
           setStudentInfo({ id: '', name: '', email: '' })
           setShowForm(true)
         }, 3000)
+      } else {
+        console.error('⚠️ No record returned but no error either!')
+        setScanStatus('error')
+        setMessage('Attendance may not have been saved. Please check with your teacher.')
+        isProcessingRef.current = false
       }
     } catch (err: any) {
       console.error('❌ Exception while marking attendance:', err)
+      console.error('❌ Stack trace:', err.stack)
       setScanStatus('error')
-      setMessage('Failed to mark attendance: ' + err.message)
+      setMessage('Failed to mark attendance: ' + (err.message || 'Unknown error'))
       isProcessingRef.current = false
     } finally {
       setLoading(false)

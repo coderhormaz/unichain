@@ -32,14 +32,11 @@ CREATE TABLE IF NOT EXISTS degree_students (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- Create indexes for the degree_students table
 CREATE INDEX IF NOT EXISTS idx_degree_students_name ON degree_students(name);
 CREATE INDEX IF NOT EXISTS idx_degree_students_created_at ON degree_students(created_at);
 CREATE INDEX IF NOT EXISTS idx_degree_students_degree_program ON degree_students(degree_program);
 
--- Enable Row Level Security for degree_students
 ALTER TABLE degree_students ENABLE ROW LEVEL SECURITY;
 
--- Create a simple policy that allows all operations for everyone
 CREATE POLICY "Allow all operations on degree_students" ON degree_students
     FOR ALL USING (true) WITH CHECK (true);
